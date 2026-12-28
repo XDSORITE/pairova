@@ -15,6 +15,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Space
 import android.widget.SeekBar
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
@@ -125,7 +126,7 @@ class MainActivity : Activity() {
     private fun head(title: String, sub: String = "", side: View? = null) {
         page.put(row {
             if (screen.isNotEmpty() && screen != "setup") put(button("Back") { go("") }.apply { background = null; setPadding(0, 0, dp(16), 0) })
-            put(View(context), weight = 1f)
+            put(Space(context), weight = 1f)
             side?.let { put(it) }
         })
         page.put(label(title, 28f, bold = true), 4)

@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -72,7 +73,7 @@ class PadActivity : Activity() {
             put(row {
                 setPadding(dp(16), 0, dp(16), 0)
                 put(button("Back") { finish() }.apply { background = null; setPadding(0, 0, dp(16), 0) })
-                put(View(context), weight = 1f)
+                put(Space(context), weight = 1f)
                 for ((t, k) in listOf("Esc" to "escape", "Tab" to "tab")) put(button(t) { key(k) }, left = 6)
                 put(button("Copy") { key("c", "ctrl") }, left = 6)
                 put(button("Paste") { key("v", "ctrl") }, left = 6)

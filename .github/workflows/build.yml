@@ -124,6 +124,12 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: android, path: dist/* }
 
+  distros:
+    needs: linux
+    permissions: { contents: read, actions: read }
+    uses: ./.github/workflows/distros.yml
+    with: { run: "${{ github.run_id }}" }
+
   phone:
     needs: [android, linux]
     permissions: { contents: read, actions: read }

@@ -1,0 +1,58 @@
+name: Linux packages
+
+# Installs the packages on the distributions people use, starts the service and removes them again.
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: ID of the build run to test, required: true, type: string }
+  workflow_call:
+    inputs:
+      run: { required: true, type: string }
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "fedora:latest", install: "dnf install -y /dist/*x86_64.rpm", remove: "dnf remove -y pairova" }
+          - { image: "opensuse/tumbleweed:latest", install: "zypper -n --no-gpg-checks install --allow-unsigned-rpm /dist/*x86_64.rpm", remove: "zypper -n remove pairova" }
+          - { image: "archlinux:latest", install: "pacman -Syu --noconfirm && pacman -U --noconfirm /dist/*.pkg.tar.zst", remove: "pacman -R --noconfirm pairova" }
+          - { image: "debian:12", install: "apt-get update -q && apt-get install -y /dist/*amd64.deb", remove: "apt-get remove -y pairova" }
+          - { image: "ubuntu:latest", install: "apt-get update -q && apt-get install -y /dist/*amd64.deb", remove: "apt-get remove -y pairova" }
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-amd64
+          path: dist
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Install, start, remove
+        env:
+          INSTALL: ${{ matrix.install }}
+          REMOVE: ${{ matrix.remove }}
+        run: |
+          cat > try.sh <<'END'
+          set -eu
+          grep PRETTY_NAME /etc/os-release
+          sh -c "$INSTALL"
+          pairova version
+          test -f /etc/xdg/autostart/pairova.desktop
+          export PAIROVA_CONFIG=/tmp/a
+          pairova daemon & pid=$!
+          sleep 3
+          test -S /tmp/a/pairova.sock
+          kill -0 $pid
+          echo "PASS service runs"
+          kill $pid
+          sh -c "$REMOVE"
+          ! command -v pairova
+          echo "PASS removed"
+          END
+          docker run --rm -e INSTALL -e REMOVE -v "$PWD/dist:/dist:ro" -v "$PWD/try.sh:/try.sh:ro" "${{ matrix.image }}" sh /try.sh

@@ -38,8 +38,25 @@ def nodes():
         x = adb("exec-out", "uiautomator dump /dev/tty", check=False)
         if "<hierarchy" in x:
             return list(ET.fromstring(x[x.index("<?xml"):x.rindex(">") + 1]).iter("node"))
-        time.sleep(0.5)
+        why = x[-200:]
+        time.sleep(1)
+    print("   screen not readable:", why, flush=True)
     return []
+
+
+def details():
+    """Everything needed to tell a stuck app from a slow emulator."""
+    print(sh("dumpsys activity activities | grep -E 'ResumedActivity|mFocusedApp'", check=False))
+    print("load", sh("cat /proc/loadavg", check=False))
+    adb("root", check=False)
+    time.sleep(3)
+    adb("wait-for-device")
+    pid = sh(f"pidof {PKG}", check=False)
+    if pid:
+        sh(f"kill -3 {pid}", check=False)
+        time.sleep(3)
+        print(sh("cat $(ls -t /data/anr/* | head -1) | grep -A25 '\"main\"'", check=False))
+    print(sh(f"logcat -d -t 1500 | grep -iE '{PKG}|AndroidRuntime|pairova|ANR in' | tail -60", check=False), flush=True)
 
 
 def find(text, t=12):
@@ -51,6 +68,7 @@ def find(text, t=12):
                 return n
         if time.time() > end:
             shot("missing")
+            details()
             raise SystemExit(f"FAIL no '{text}' on screen, saw {[n.get('text') for n in seen if n.get('text')]}")
 
 
@@ -87,7 +105,7 @@ class App:
                 e = self.q.get(timeout=max(0.01, end - time.time()))
             except queue.Empty:
                 shot("timeout")
-                print(sh("logcat -d -t 300 | grep -iE 'pairova|AndroidRuntime'", check=False))
+                details()
                 raise SystemExit(f"FAIL {what} did not arrive")
             if f(e):
                 return e
@@ -108,10 +126,16 @@ try:
     d.wait("state", lambda e: e["ev"] == "state")
     d.send(cmd="rename", name="Laptop")
 
+    # A freshly booted emulator is busy for a while, and taps get lost until it settles.
+    for _ in range(18):
+        if float(sh("cat /proc/loadavg").split()[0]) < 4:
+            break
+        time.sleep(5)
+    print("load", sh("cat /proc/loadavg"), flush=True)
     adb("install", "-r", apk)
     sh("logcat -c")
     sh(f"am start -W -n {PKG}/.MainActivity")
-    find("Set up Pairova")
+    find("Set up Pairova", 40)
     shot("1-setup")
     tap("Allow")
     time.sleep(1.5)
@@ -122,7 +146,7 @@ try:
     sh(f"dumpsys deviceidle whitelist +{PKG}")
     sh(f"cmd notification allow_listener {PKG}/{PKG}.NotesService")
     sh(f"am start -W -n {PKG}/.MainActivity")
-    time.sleep(1)
+    find("Set up Pairova", 40)
     left = [n.get("text") for n in nodes()].count("Allow")
     assert left == 0, f"{left} permissions still show as missing"
     ok("setup screen notices what was allowed")

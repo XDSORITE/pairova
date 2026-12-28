@@ -273,11 +273,11 @@ export component App inherits Window {
                         Action { primary: true; enabled: root.device.online; text: "Send files"; clicked => { root.send-files(root.device.id); } }
                         Action { enabled: root.device.online; text: "Send folder"; clicked => { root.send-folder(root.device.id); } }
                         Action { enabled: root.device.online; text: "Send clipboard"; clicked => { root.send-clip(root.device.id); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px; alignment: start;
                         Action { enabled: root.device.online; text: "Ring it"; clicked => { root.ring(root.device.id); } }
-                        if root.device.kind == "android": Action { text: "Join direct link"; clicked => { root.join(root.device.id); } }
+                    }
+                    if root.device.kind == "android": HorizontalLayout {
+                        alignment: start;
+                        Action { text: "Join direct link"; clicked => { root.join(root.device.id); } }
                     }
                     if root.transfers.length > 0: VerticalLayout {
                         spacing: 10px;

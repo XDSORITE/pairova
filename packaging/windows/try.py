@@ -103,7 +103,7 @@ open(os.path.join(folder, "photo \u00fc.bin"), "wb").write(data)
 subprocess.run([exe, "send", "--to", ca["id"], folder], check=True)
 t = b.wait(lambda e: e["ev"] == "transfer" and e["status"] in ("done", "failed"), 40)
 assert t["status"] == "done", t
-assert open(os.path.join(t["path"], "My stuff", "photo \u00fc.bin"), "rb").read() == data
+assert open(t["path"], "rb").read() == data  # a single file is reported by its own path
 ok(f"folder sent over {t['route']}")
 
 b.send(cmd="app", id=cb["id"], body={"k": "notify", "op": "post", "key": "1", "app": "Messages", "title": "Ada", "text": "Train leaves at 18:05"})

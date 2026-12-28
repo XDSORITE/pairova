@@ -136,6 +136,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tar -C dist -xzf dist/*-linux-x86_64.tar.gz
       - name: Try the app on an emulator
+        timeout-minutes: 14
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -143,7 +144,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: python3 android/try.py dist/*-android.apk dist/pairova-*/pairova try
+          script: timeout 480 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: try-phone, path: try/* }

@@ -8,12 +8,13 @@ description: Free, open source app that sends files, folders, clipboard text and
     <a class="get" id="get" href="#download">Download Pairova</a>
     <a class="alt" href="#download">All downloads</a>
     <small>Free and open source. Version {{version}}, an early pre-release.</small>
-  </div></div>
+  </div>
+  <div class="peer" aria-hidden="true"><span id="peer">Pair with Phone?</span><b data-code>482913</b></div></div>
   <div class="tall" role="group" aria-label="Pairing demo">
     <div id="before">
       <h2>Pair with Laptop?</h2>
       <p>Check that both screens show the same code.</p>
-      <div class="code" data-code>482 913</div>
+      <div class="code" data-code>482913</div>
       <p>If the codes match, nobody is sitting in between.</p>
     </div>
     <div id="after" hidden>
@@ -28,7 +29,7 @@ description: Free, open source app that sends files, folders, clipboard text and
 <section id="download"><div class="wrap">
   <h2>Download</h2>
   <p>Install it on each device you want to link. This is version {{version}}, a pre-release: the main features work, and some still need testing on more hardware. <a href="{{release}}">Read the release notes</a>.</p>
-  <div class="scroll"><table>
+  <div class="scroll"><table class="files">
     <thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Good to know</th></tr></thead>
     <tbody>
       <tr><th scope="row">Windows 10 and 11</th><td><a href="{{windows-x64}}">Installer (.exe)</a><br><a href="{{windows-x64-zip}}">Portable (.zip)</a></td><td>For Intel and AMD. Windows may warn about an unknown publisher because the file is not signed yet: choose More info, then Run anyway.</td></tr>

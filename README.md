@@ -1,0 +1,103 @@
+<p align="center"><img src="assets/pairova.svg" width="96" alt=""></p>
+<h1 align="center">Pairova</h1>
+<p align="center">Send files, share the clipboard and see phone notifications between Windows, Linux and Android, over your own network.</p>
+<p align="center">
+  <a href="https://xdsorite.github.io/pairova/"><b>Website and downloads</b></a> &nbsp;|&nbsp;
+  <a href="https://github.com/XDSORITE/pairova/releases">All releases</a> &nbsp;|&nbsp;
+  <a href="https://github.com/XDSORITE/pairova/issues">Report a problem</a>
+</p>
+
+![The Pairova window, connected to a phone](site/static/window.png)
+
+Pairova links your computers and phone directly. There is no account and no server, and every connection is encrypted.
+
+## Download
+
+This is version 0.1.0, a pre-release. The main features work, and some still need testing on more hardware (see [What is tested](#what-is-tested)).
+
+| System | Download |
+| --- | --- |
+| Windows 10 and 11 | [Installer](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-windows-x64-setup.exe) or [portable zip](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-windows-x64.zip) |
+| Windows on ARM | [Installer](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-windows-arm64-setup.exe) or [portable zip](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-windows-arm64.zip) |
+| Ubuntu, Debian, Mint, Pop!_OS | [.deb](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-amd64.deb) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-arm64.deb)) |
+| Fedora, openSUSE | [.rpm](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-x86_64.rpm) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-aarch64.rpm)) |
+| Arch, Manjaro | [.pkg.tar.zst](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-x86_64.pkg.tar.zst) |
+| Other Linux (glibc 2.35 or newer) | [.tar.gz](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-x86_64.tar.gz) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-aarch64.tar.gz)) |
+| Android 8 and newer | [.apk](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-android.apk) |
+| Chrome, Edge | [Extension](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-extension-chrome.zip), [how to add it](https://xdsorite.github.io/pairova/browser-extension.html) |
+| Firefox | [Extension](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-extension-firefox.zip), [how to add it](https://xdsorite.github.io/pairova/browser-extension.html) |
+
+The Windows files are not signed yet, so Windows may warn about an unknown publisher. Choose **More info**, then **Run anyway**. You can check any file against `SHA256SUMS` in the release, or with `gh attestation verify FILE --repo XDSORITE/pairova`.
+
+## Set it up
+
+1. Install Pairova on both devices and connect them to the same network.
+2. Open it, pick the other device and choose **Pair**.
+3. Check that both screens show the same six digits, and confirm on both.
+
+On Android, the first screen explains each permission before asking for it. Allow Pairova to run in the background, or the phone will disconnect when its screen is off.
+
+## What it does
+
+- **Files and folders.** Pairova tries Ethernet, Wi-Fi, Wi-Fi Direct and VPN at the same time and uses the quickest. Interrupted transfers continue where they stopped.
+- **Right-click to send** from Windows Explorer, Dolphin, GNOME Files, Nemo, Caja and Thunar. On Android, use Share in any app.
+- **Clipboard.** Copy on one computer, paste on another or on your phone. From the phone it takes one tap, because Android doesn't let apps read the clipboard in the background.
+- **Phone notifications** on your computer. Dismiss one and it goes away on both.
+- **Media and volume** of the other device.
+- **Your phone as a touchpad and keyboard.** Off until you allow it on the computer.
+- **Find my phone**, and its battery level.
+- **Browser extension** to send pages, links, pictures and selected text.
+
+The background service uses little memory because the window is a separate program that closes completely. LIGHT_LINE
+
+## From the terminal
+
+```sh
+pairova devices                 # paired devices and whether they are connected
+pairova send photo.jpg Trip/    # send files and folders
+pairova clip                    # send the clipboard
+pairova setup                   # add menus and browser support (packages do this for you)
+```
+
+## If devices don't see each other
+
+- Put both on the same network. Guest Wi-Fi often keeps devices apart.
+- Allow port 47110 (TCP and UDP) through the firewall:
+  - Ubuntu: `sudo ufw allow Pairova`
+  - Fedora: `sudo firewall-cmd --permanent --add-service=pairova && sudo firewall-cmd --reload`
+  - Windows: keep the firewall option ticked in the installer.
+- Choose **Add by IP address** and type the address shown in Settings on the other device.
+
+## What is tested
+
+TESTED_TABLE
+
+## How it works
+
+Devices announce themselves on the local network over UDP and connect over TCP with TLS 1.3. Each has its own key, and a paired device is recognised by that key. The six-digit code is made from both keys, fresh random numbers from each side and the TLS session itself, so it differs if anyone sits in between. Until a device is paired it can do nothing except ask to pair.
+
+The shared core and the desktop app are written in Rust, the Android app in Kotlin on top of the same core.
+
+| Folder | Contents |
+| --- | --- |
+| `crates/core` | Discovery, pairing, encryption and transfers |
+| `crates/desktop` | Windows and Linux app |
+| `crates/android`, `android` | Android app |
+| `extension` | Browser extension |
+| `packaging`, `site` | Installers and website |
+
+### Build it
+
+```sh
+cargo test --workspace --exclude pairova-android
+cargo build --release -p pairova        # target/release/pairova
+
+android/build-native.sh                 # needs cargo-ndk and the Android NDK
+cd android && ./gradlew assembleRelease
+
+extension/build.sh
+```
+
+## Licence
+
+Made by [XDSORITE](https://github.com/XDSORITE). Pairova is free software under the [GPL-3.0](LICENSE), with the extra terms in [NOTICE](NOTICE): if you share a copy or a modified version, keep the credit to XDSORITE visible and say what you changed.

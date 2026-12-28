@@ -29,6 +29,8 @@
   };
   const start = document.getElementById("before");
   const after = document.getElementById("after");
+  const peer = document.getElementById("peer");
+  const code = peer.nextElementSibling;
   const log = document.getElementById("log");
   const items = [
     ["Holiday photos", "214 files over Wi-Fi"],
@@ -43,12 +45,16 @@
     if (!after.hidden) {
       after.hidden = true;
       start.hidden = false;
+      peer.textContent = "Pair with Phone?";
+      code.hidden = false;
       go.textContent = "Codes match";
       log.replaceChildren();
       return fresh();
     }
     start.hidden = true;
     after.hidden = false;
+    peer.textContent = "Connected to Phone";
+    code.hidden = true;
     go.textContent = "Start over";
     timers = items.map(([a, b], i) =>
       setTimeout(() => {

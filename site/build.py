@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the website into dist/site. Usage: site/build.py VERSION [YYYY-MM-DD]"""
 import datetime
+import hashlib
 import html
 import json
 import os
@@ -30,6 +31,11 @@ VARS = {k: DL + f for k, f in FILES.items()} | {
     "version": V, "base": "./", "release": f"{REPO}/releases/tag/v{V}", "light": LIGHT,
     "faq": "\n".join(f"<details><summary>{html.escape(q)}</summary><p>{html.escape(a)}</p></details>" for q, a in FAQ),
 }
+
+
+def stamp(name):
+    """Changes with the content, so browsers never mix an old style sheet with a new page."""
+    return f"{name}?v={hashlib.sha256(open(f'{HERE}/static/{name}', 'rb').read()).hexdigest()[:8]}"
 
 
 def graph(name, title, desc):
@@ -83,7 +89,7 @@ def page(name):
 <link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="pairova.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="pairova-128.png">
 <link rel="preload" href="familjen.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="{stamp('site.css')}">
 <script type="application/ld+json">{ld}</script>
 </head>
 <body>
@@ -107,7 +113,7 @@ def page(name):
   </nav>
   Made by <a href="https://github.com/XDSORITE">XDSORITE</a>. Free software under the GPL-3.0.
 </div></footer>
-{f'<script type="application/json" id="files">{files}</script><script src="site.js" defer></script>' if index else ''}
+{f'<script type="application/json" id="files">{files}</script><script src="{stamp("site.js")}" defer></script>' if index else ''}
 </body>
 </html>
 """

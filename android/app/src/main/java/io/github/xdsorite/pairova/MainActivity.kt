@@ -1,10 +1,12 @@
 package io.github.xdsorite.pairova
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +17,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import org.json.JSONObject
 
 class MainActivity : Activity() {
@@ -79,7 +83,21 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
+    // Android 13 and newer only call this callback, and only while it is registered.
+    private val back = if (Build.VERSION.SDK_INT >= 33) OnBackInvokedCallback { go("") } else null
+    private var backOn = false
+
+    private fun watchBack() {
+        val want = screen.isNotEmpty() && screen != "setup"
+        if (Build.VERSION.SDK_INT < 33 || want == backOn) return
+        backOn = want
+        if (want) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back!!)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back!!)
+    }
+
+    @SuppressLint("GestureBackNavigation") // for Android 12 and older
     @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
     override fun onBackPressed() { if (screen.isEmpty() || screen == "setup") super.onBackPressed() else go("") }
 
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
@@ -101,6 +119,7 @@ class MainActivity : Activity() {
             else -> Core.devices.find { it.optString("id") == screen && it.optBoolean("paired") }?.let { device(it) } ?: run { screen = ""; list() }
         }
         pairDialog()
+        watchBack()
     }
 
     private fun head(title: String, sub: String = "", side: View? = null) {

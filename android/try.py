@@ -1,0 +1,239 @@
+"""Drives the real app on an emulator against a real desktop service. Usage: try.py APK PAIROVA_BINARY OUT"""
+import hashlib
+import json
+import os
+import queue
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+apk, binary, out = map(os.path.abspath, sys.argv[1:4])
+os.makedirs(out, exist_ok=True)
+PKG = "io.github.xdsorite.pairova"
+PORT = "47222"
+
+
+def adb(*a, check=True, raw=False):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=60)
+    if check and r.returncode:
+        raise SystemExit(f"adb {a}: {r.stderr.decode()}")
+    return r.stdout if raw else r.stdout.decode(errors="replace").strip()
+
+
+def sh(cmd, check=True):
+    return adb("shell", cmd, check=check)
+
+
+def shot(name):
+    open(f"{out}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
+
+
+def nodes():
+    for _ in range(5):
+        x = adb("exec-out", "uiautomator dump /dev/tty", check=False)
+        if "<hierarchy" in x:
+            return list(ET.fromstring(x[x.index("<?xml"):x.rindex(">") + 1]).iter("node"))
+        time.sleep(0.5)
+    return []
+
+
+def find(text, t=12):
+    end = time.time() + t
+    while True:
+        seen = nodes()
+        for n in seen:
+            if re.fullmatch(text, n.get("text", ""), re.I) or re.fullmatch(text, n.get("content-desc", ""), re.I):
+                return n
+        if time.time() > end:
+            shot("missing")
+            raise SystemExit(f"FAIL no '{text}' on screen, saw {[n.get('text') for n in seen if n.get('text')]}")
+
+
+def tap(text, scroll=0):
+    for _ in range(scroll):
+        if any(re.fullmatch(text, n.get("text", ""), re.I) for n in nodes()):
+            break
+        sh("input swipe 500 1500 500 700 250")
+        time.sleep(0.6)
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(text).get("bounds")))
+    sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    time.sleep(0.6)
+
+
+def ok(text):
+    print("PASS", text, flush=True)
+
+
+class App:
+    def __init__(self, path):
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.connect(path)
+        self.q = queue.Queue()
+        threading.Thread(target=lambda: [self.q.put(json.loads(x)) for x in self.s.makefile()], daemon=True).start()
+        self.send(do="subscribe")
+
+    def send(self, **k):
+        self.s.sendall((json.dumps(k) + "\n").encode())
+
+    def wait(self, what, f, t=30):
+        end = time.time() + t
+        while True:
+            try:
+                e = self.q.get(timeout=max(0.01, end - time.time()))
+            except queue.Empty:
+                shot("timeout")
+                print(sh("logcat -d -t 300 | grep -iE 'pairova|AndroidRuntime'", check=False))
+                raise SystemExit(f"FAIL {what} did not arrive")
+            if f(e):
+                return e
+
+
+def app(k, op=None):
+    return lambda e: e["ev"] == "app" and e["body"]["k"] == k and (op is None or e["body"].get("op") == op)
+
+
+home = tempfile.mkdtemp()
+env = os.environ | {"HOME": home, "PAIROVA_CONFIG": home + "/c", "PAIROVA_PORT": PORT, "DBUS_SESSION_BUS_ADDRESS": "none"}
+for v in ("DISPLAY", "WAYLAND_DISPLAY"):
+    env.pop(v, None)
+pc = subprocess.Popen([binary, "daemon"], env=env)
+try:
+    time.sleep(1.5)
+    d = App(home + "/c/pairova.sock")
+    d.wait("state", lambda e: e["ev"] == "state")
+    d.send(cmd="rename", name="Laptop")
+
+    adb("install", "-r", apk)
+    sh("logcat -c")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    find("Set up Pairova")
+    shot("1-setup")
+    tap("Allow")
+    time.sleep(1.5)
+    shot("2-permission")
+    sh("input keyevent BACK")
+    for p in ("POST_NOTIFICATIONS", "NEARBY_WIFI_DEVICES"):
+        sh(f"pm grant {PKG} android.permission.{p}")
+    sh(f"dumpsys deviceidle whitelist +{PKG}")
+    sh(f"cmd notification allow_listener {PKG}/{PKG}.NotesService")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(1)
+    left = [n.get("text") for n in nodes()].count("Allow")
+    assert left == 0, f"{left} permissions still show as missing"
+    ok("setup screen notices what was allowed")
+    tap("Continue", scroll=4)
+    find("Looking for devices")
+    shot("3-devices")
+
+    tap("Add by IP address")
+    find("Add a device by IP address")
+    sh(f"input text 10.0.2.2:{PORT}")
+    tap("Connect")
+    c = d.wait("pair code", lambda e: e["ev"] == "pair_code")
+    find(c["code"])
+    shot("4-pair")
+    ok("same code on both screens")
+    tap("Codes match")
+    phone = c["id"]
+    d.send(cmd="pair_answer", id=phone, accept=True)
+    d.wait("pairing", lambda e: e["ev"] == "pair_done" and e["ok"])
+    ok("paired")
+    d.wait("battery", app("battery"))
+    ok("battery level")
+    find("Send files")
+    shot("5-device")
+
+    # The emulator sits behind NAT, so the PC can't reach it. This covers the fallback too.
+    folder = home + "/Trip photos"
+    os.makedirs(folder + "/day 1")
+    data = os.urandom(30_000_000)
+    open(folder + "/day 1/pic \u00fc.bin", "wb").write(data)
+    d.send(do="send", id=phone, paths=[folder])
+    t = d.wait("transfer", lambda e: e["ev"] == "transfer" and e["status"] in ("done", "failed", "cancelled"), 60)
+    assert t["status"] == "done", t
+    got = sh("sha256sum '/sdcard/Download/Pairova/Trip photos/day 1/pic \u00fc.bin'").split()[0]
+    assert got == hashlib.sha256(data).hexdigest()
+    ok("folder to phone")
+    time.sleep(1)
+    shot("6-received")
+
+    row = sh("content query --uri content://media/external/downloads --projection _id:_display_name")
+    n = re.search(r"_id=(\d+), _display_name=pic", row)
+    sh(f"am start -W -n {PKG}/.ShareActivity -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/{n[1]}")
+    t = d.wait("file from phone", lambda e: e["ev"] == "transfer" and not e["outgoing"] and e["status"] in ("done", "failed", "cancelled"), 60)
+    assert t["status"] == "done", t
+    assert open(t["path"] if os.path.isfile(t["path"]) else t["path"] + "/pic \u00fc.bin", "rb").read() == data
+    ok("shared a file to the PC")
+
+    d.send(cmd="clip", id=phone, text="from the PC", force=True)
+    time.sleep(1.5)
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    tap("Send clipboard")
+    e = d.wait("clipboard", lambda e: e["ev"] == "clip")
+    assert e["text"] == "from the PC", e
+    ok("clipboard both ways")
+
+    sh("cmd notification post -S bigtext -t 'Ada' note1 'Train leaves at 18:05'")
+    e = d.wait("notification", app("notify", "post"))
+    assert "Ada" in e["body"]["title"] and "18:05" in e["body"]["text"], e
+    ok("notification")
+    d.send(do="dismiss", id=phone, key=e["body"]["key"])
+    time.sleep(1.5)
+    assert "note1" not in sh("cmd notification list"), "still there"
+    ok("dismissed from the PC")
+
+    d.send(cmd="app", id=phone, body={"k": "ring", "on": True})
+    time.sleep(2)
+    shot("7-ring")
+    d.send(cmd="app", id=phone, body={"k": "ring", "on": False})
+
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    tap("Touchpad")
+    time.sleep(1.5)
+    shot("8-touchpad")
+    sh("input swipe 300 800 700 1000 300")
+    sh("input keyevent BACK")
+    sh("input keyevent BACK")
+    tap("Back")
+    find("Your devices")
+    ok("back returns to the list")
+    tap("Settings")
+    time.sleep(0.5)
+    shot("9-settings")
+
+    # In the background with the screen off, for long enough to show up as CPU time.
+    sh("cmd statusbar expand-notifications")
+    time.sleep(1.5)
+    shot("10-notification")
+    sh("cmd statusbar collapse")
+    sh("input keyevent HOME")
+    sh("am kill-all")
+    sh("input keyevent SLEEP")
+    pid = sh(f"pidof {PKG}")
+    time.sleep(5)
+
+    def ticks():
+        f = sh(f"cat /proc/{pid}/stat").rsplit(")", 1)[1].split()
+        return int(f[11]) + int(f[12])
+
+    a = ticks()
+    time.sleep(60)
+    b = ticks()
+    d.send(cmd="clip", id=phone, text="screen is off", force=True)
+    open(home + "/late.txt", "w").write("hello")
+    d.send(do="send", id=phone, paths=[home + "/late.txt"])
+    t = d.wait("transfer with the screen off", lambda e: e["ev"] == "transfer" and e["outgoing"] and e["label"] == "late.txt" and e["status"] in ("done", "failed"), 40)
+    assert t["status"] == "done", t
+    ok("still reachable with the screen off")
+    print(f"MEASURED {(b - a) * 10} ms of CPU in 60 s idle")
+    print("MEASURED", re.search(r"TOTAL PSS:.*", sh(f"dumpsys meminfo {PKG}"))[0])
+    crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)
+    assert not crash, crash
+    ok("no crashes")
+finally:
+    pc.terminate()

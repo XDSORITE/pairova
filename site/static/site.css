@@ -33,6 +33,8 @@ pre code { background: none; border: 0; padding: 0; }
 .wide { background: var(--blue); color: #fff; border-radius: 28px; padding: clamp(28px, 5vw, 60px); min-height: 500px; }
 .wide h1 { font-size: clamp(2.3rem, 5.6vw, 4.1rem); margin: 0 0 0.4em; max-width: 12em; }
 .wide p { font-size: 1.15rem; max-width: 33em; }
+.peer { position: absolute; top: clamp(28px, 5vw, 60px); right: clamp(16px, 5vw, 64px); width: 290px; text-align: center; font-size: 1.1rem; }
+.peer b { display: block; font-size: 2.5rem; letter-spacing: 0.1em; line-height: 1.3; }
 .wide .inner { max-width: 61%; }
 .tall { position: absolute; right: clamp(16px, 5vw, 64px); bottom: 40px; width: 290px; height: 470px; background: var(--amber); color: #10233f; border-radius: 28px; padding: 26px 22px; display: flex; flex-direction: column; }
 .tall h2 { font-size: 1.25rem; margin: 0 0 4px; }
@@ -80,9 +82,17 @@ article li { max-width: 66ch; margin-bottom: 0.4em; }
   .hero { padding-bottom: 0; }
   .wide { min-height: 0; padding-bottom: 90px; }
   .wide .inner { max-width: none; }
+  .peer { display: none; }
   .tall { position: relative; right: auto; bottom: auto; margin: -56px 18px 0 auto; width: min(300px, 86%); height: 430px; }
   .features, ol.steps { grid-template-columns: 1fr; }
+  .files, .files tbody { display: block; }
+  .files thead { display: none; }
+  .files tr { display: block; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .files th, .files td { display: block; border: 0; padding: 3px 0; }
+  .files td br { display: none; }
+  .files td a { display: inline-block; margin-right: 14px; }
   .top { gap: 16px; }
   .top .hide { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; scroll-behavior: auto !important; } }
+.peer b[hidden] { display: none; }

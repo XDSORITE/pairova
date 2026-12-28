@@ -1,0 +1,9 @@
+[package]
+name = "pairova-android"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+jni = "0.22.5"
+pairova-core = { version = "0.1.0", path = "../core" }
+serde_json = "1.0.157"

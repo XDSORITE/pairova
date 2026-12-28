@@ -19,7 +19,7 @@ PORT = "47222"
 
 
 def adb(*a, check=True, raw=False):
-    r = subprocess.run(["adb", *a], capture_output=True, timeout=60)
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=180)
     if check and r.returncode:
         raise SystemExit(f"adb {a}: {r.stderr.decode()}")
     return r.stdout if raw else r.stdout.decode(errors="replace").strip()
@@ -76,7 +76,7 @@ def tap(text, scroll=0):
     for _ in range(scroll):
         if any(re.fullmatch(text, n.get("text", ""), re.I) for n in nodes()):
             break
-        sh("input swipe 500 1500 500 700 250")
+        sh("input swipe 360 1200 360 500 250")
         time.sleep(0.6)
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(text).get("bounds")))
     sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
@@ -126,12 +126,19 @@ try:
     d.wait("state", lambda e: e["ev"] == "state")
     d.send(cmd="rename", name="Laptop")
 
-    # A freshly booted emulator is busy for a while, and taps get lost until it settles.
-    for _ in range(18):
-        if float(sh("cat /proc/loadavg").split()[0]) < 4:
+    # Drawing in software is slow, so use fewer pixels. Dialogs about other apps would cover ours;
+    # crashes and freezes of our own are looked for in the log at the end instead.
+    sh("wm size 720x1600"); sh("wm density 280")
+    sh("settings put global hide_error_dialogs 1")
+    sh("logcat -G 8M")
+    # A freshly booted emulator is busy for minutes, and taps get lost until it settles.
+    for i in range(48):
+        now = float(sh("cat /proc/loadavg").split()[0])
+        if i % 6 == 0:
+            print("load", now, flush=True)
+        if i > 3 and now < 5:
             break
         time.sleep(5)
-    print("load", sh("cat /proc/loadavg"), flush=True)
     adb("install", "-r", apk)
     sh("logcat -c")
     sh(f"am start -W -n {PKG}/.MainActivity")
@@ -222,8 +229,8 @@ try:
     shot("8-touchpad")
     sh("input swipe 300 800 700 1000 300")
     sh("input keyevent BACK")
+    find("Send files")
     sh("input keyevent BACK")
-    tap("Back")
     find("Your devices")
     ok("back returns to the list")
     tap("Settings")
@@ -258,6 +265,8 @@ try:
     print("MEASURED", re.search(r"TOTAL PSS:.*", sh(f"dumpsys meminfo {PKG}"))[0])
     crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)
     assert not crash, crash
-    ok("no crashes")
+    frozen = sh(f"logcat -d | grep 'ANR in {PKG}'", check=False)
+    assert not frozen, frozen
+    ok("no crashes or freezes")
 finally:
     pc.terminate()

@@ -32,7 +32,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc "$ANDROID_HOME/ndk"
           tar -C dist -xzf dist/*-linux-x86_64.tar.gz
       - name: Try the app on an emulator
-        timeout-minutes: 14
+        timeout-minutes: 22
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -43,7 +43,7 @@ jobs:
           disk-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: timeout 480 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try
+          script: timeout 900 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: try-phone, path: try/* }

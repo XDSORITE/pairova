@@ -41,12 +41,11 @@ On Android, the first screen explains each permission before asking for it. Allo
 
 - **Files and folders.** Pairova tries Ethernet, Wi-Fi, Wi-Fi Direct and VPN at the same time and uses the quickest. Interrupted transfers continue where they stopped.
 - **Right-click to send** from Windows Explorer, Dolphin, GNOME Files, Nemo, Caja and Thunar. On Android, use Share in any app.
-- **Clipboard.** Copy on one computer, paste on another or on your phone. From the phone it takes one tap, because Android doesn't let apps read the clipboard in the background.
-- **Phone notifications** on your computer. Dismiss one and it goes away on both.
-- **Media and volume** of the other device.
-- **Your phone as a touchpad and keyboard.** Off until you allow it on the computer.
-- **Find my phone**, and its battery level.
-- **Browser extension** to send pages, links, pictures and selected text.
+- **Shared clipboard.** Copy on one computer, then paste on another or on your phone. Going the other way takes one tap on the phone, because Android doesn't let apps read the clipboard in the background.
+- **Phone notifications.** Read them on your computer. Dismiss one and it goes away on both.
+- **Remote control.** Pause music or change the volume on another device, or use your phone as a touchpad and keyboard. The touchpad stays off until you allow it on the computer.
+- **Lost phone.** Make it ring from your computer and check its battery.
+- **Browser extension.** Send pages, links, pictures and selected text.
 
 The background service uses little memory because the window is a separate program that closes completely. LIGHT_LINE
 
@@ -74,7 +73,7 @@ TESTED_TABLE
 
 ## How it works
 
-Devices announce themselves on the local network over UDP and connect over TCP with TLS 1.3. Each has its own key, and a paired device is recognised by that key. The six-digit code is made from both keys, fresh random numbers from each side and the TLS session itself, so it differs if anyone sits in between. Until a device is paired it can do nothing except ask to pair.
+Devices announce themselves on the local network over UDP and connect over TCP with TLS 1.3. Each has its own key, and a paired device is recognised by that key. The six-digit code is made from both keys, fresh random numbers from each side and the TLS session itself, so it differs if anyone sits in between. Until a device is paired, all it can do is ask.
 
 The shared core and the desktop app are written in Rust, the Android app in Kotlin on top of the same core.
 

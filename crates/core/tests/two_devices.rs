@@ -178,6 +178,7 @@ fn asking_first_and_declining() {
     let mut s = pairova_core::Settings { auto_accept: false, ..Default::default() };
     s.download_dir = b.inbox().to_string_lossy().into();
     b.h.send(Command::Settings { settings: s });
+    b.wait(|e| matches!(e, Event::State { settings, .. } if !settings.auto_accept));
     let f = a.dir.path().join("x.bin");
     noise(&f, 1000);
     a.h.send(Command::Send { id: b.id.clone(), paths: vec![f.to_string_lossy().into()] });

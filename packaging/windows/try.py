@@ -1,6 +1,7 @@
 """Pairs two copies of Pairova on one PC and checks the parts that need a real Windows desktop."""
 import ctypes
 import json
+import msvcrt
 import os
 import queue
 import subprocess
@@ -23,7 +24,14 @@ class App:
     def read(self):
         left = b""
         while True:
-            left += os.read(self.fd, 65536)
+            # A waiting read would block writes on the same pipe, so only read what is there.
+            n = ctypes.c_ulong()
+            if not ctypes.windll.kernel32.PeekNamedPipe(ctypes.c_void_p(msvcrt.get_osfhandle(self.fd)), None, 0, None, ctypes.byref(n), None):
+                return
+            if not n.value:
+                time.sleep(0.02)
+                continue
+            left += os.read(self.fd, n.value)
             *lines, left = left.split(b"\n")
             for line in lines:
                 self.q.put(json.loads(line))

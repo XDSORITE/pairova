@@ -152,10 +152,14 @@ try:
         sh(f"pm grant {PKG} android.permission.{p}")
     sh(f"dumpsys deviceidle whitelist +{PKG}")
     sh(f"cmd notification allow_listener {PKG}/{PKG}.NotesService")
+    # Come back the way people do, from another screen.
+    sh("input keyevent HOME")
+    time.sleep(2)
     sh(f"am start -W -n {PKG}/.MainActivity")
     find("Set up Pairova", 40)
-    left = [n.get("text") for n in nodes()].count("Allow")
-    assert left == 0, f"{left} permissions still show as missing"
+    seen = [n.get("text") for n in nodes() if n.get("text")]
+    assert "Allow" not in seen, seen
+    shot("2-allowed")
     ok("setup screen notices what was allowed")
     tap("Continue", scroll=4)
     find("Looking for devices")
@@ -163,6 +167,10 @@ try:
 
     tap("Add by IP address")
     find("Add a device by IP address")
+    box = next(n for n in nodes() if n.get("class", "").endswith("EditText"))
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", box.get("bounds")))
+    sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    time.sleep(1)
     sh(f"input text 10.0.2.2:{PORT}")
     tap("Connect")
     c = d.wait("pair code", lambda e: e["ev"] == "pair_code")
@@ -268,5 +276,10 @@ try:
     frozen = sh(f"logcat -d | grep 'ANR in {PKG}'", check=False)
     assert not frozen, frozen
     ok("no crashes or freezes")
+except Exception:
+    shot("failed")
+    print("   on screen:", [n.get("text") for n in nodes() if n.get("text")], flush=True)
+    details()
+    raise
 finally:
     pc.terminate()

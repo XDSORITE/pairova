@@ -107,6 +107,32 @@ fn clipboard_goes_both_ways_without_echo() {
 }
 
 #[test]
+fn pressing_pair_twice_changes_nothing() {
+    for _ in 0..5 {
+        let (a, b) = (Dev::new("Laptop"), Dev::new("Phone"));
+        a.h.send(Command::Connect { addr: format!("127.0.0.1:{}", b.port) });
+        let Event::PairCode { id: b_id, code, .. } = a.wait(|e| matches!(e, Event::PairCode { .. })) else { unreachable!() };
+        a.h.send(Command::Pair { id: b_id.clone() });
+        let Event::PairCode { id: a_id, code: other, .. } = b.wait(|e| matches!(e, Event::PairCode { .. })) else { unreachable!() };
+        assert_eq!(code, other);
+        a.h.send(Command::PairAnswer { id: b_id, accept: true });
+        b.h.send(Command::PairAnswer { id: a_id, accept: true });
+        a.wait(|e| matches!(e, Event::PairDone { ok: true, .. }));
+        b.wait(|e| matches!(e, Event::PairDone { ok: true, .. }));
+    }
+}
+
+#[test]
+fn a_large_clipboard_right_after_pairing() {
+    let (a, b) = pair();
+    let text = "word ".repeat(40_000);
+    a.h.send(Command::Clip { text: text.clone(), id: None, force: false });
+    b.wait(|e| matches!(e, Event::Clip { text: t, .. } if *t == text));
+    b.h.send(Command::Clip { text: format!("{text}!"), id: None, force: false });
+    a.wait(|e| matches!(e, Event::Clip { text: t, .. } if t.ends_with('!')));
+}
+
+#[test]
 fn folders_arrive_intact_and_resending_skips_them() {
     let (a, b) = pair();
     let src = a.dir.path().join("Holiday");

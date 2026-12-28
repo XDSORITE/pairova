@@ -1,0 +1,11 @@
+[
+  ["Is Pairova free?", "Yes. It is free software under the GPL-3.0 licence, with no ads, no paid tier and no account."],
+  ["Do my files go through a server?", "No. Devices connect to each other directly over your local network. Pairova has no servers, and it collects no usage data."],
+  ["Is it secure?", "Every connection uses TLS 1.3, and each device has its own key. When you pair, both screens show the same six digits, which would differ if someone were intercepting the connection. Devices you have not paired can't send you anything. The code has not had an outside security audit yet."],
+  ["Does it work without internet?", "Yes. The devices only need to share a network, and that network does not need internet access. With Wi-Fi Direct, an Android phone can provide the network itself. That part is experimental."],
+  ["Can I copy on my phone and paste on my PC automatically?", "Not fully. Since Android 10, apps can't read the clipboard in the background. Tap Send clipboard in Pairova's notification, or add the Quick Settings tile. From the PC to the phone it is automatic."],
+  ["My devices don't see each other. What can I do?", "Check that both are on the same network and not on a guest Wi-Fi, which often keeps devices apart. Then allow Pairova through the firewall: it uses port 47110, TCP and UDP. You can also choose Add by IP address and type the address shown in Settings on the other device."],
+  ["Which Linux distributions work?", "There are packages for Ubuntu, Debian, Mint, Pop!_OS, Fedora, openSUSE, Arch and Manjaro, and an archive for the rest. Any distribution with glibc 2.35 or newer should work, on X11 or Wayland."],
+  ["Is there an iPhone or Mac version?", "Not at the moment."],
+  ["Where is the menu on Windows 11?", "Right-click a file and choose Show more options, then Send with Pairova. Windows 11 only lets signed store-style packages add to the short menu. Shift plus right-click opens the full menu directly."]
+]

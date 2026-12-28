@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.xdsorite.pairova</id>
+  <name>Pairova</name>
+  <summary>Share files, clipboard and notifications between your devices</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.xdsorite"><name>XDSORITE</name></developer>
+  <description>
+    <p>Pairova links your Windows, Linux and Android devices over your own network. Send files and folders, share the clipboard, see phone notifications, control media and use your phone as a touchpad.</p>
+    <p>Devices talk to each other directly and every connection is encrypted. There is no account and no server.</p>
+  </description>
+  <launchable type="desktop-id">pairova.desktop</launchable>
+  <url type="homepage">https://xdsorite.github.io/pairova/</url>
+  <url type="bugtracker">https://github.com/XDSORITE/pairova/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.1.0" date="2026-12-29" type="development"/></releases>
+</component>

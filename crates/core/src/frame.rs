@@ -22,8 +22,13 @@ pub async fn write<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, msg: &T) -> i
 }
 
 pub async fn read<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R, max: usize) -> io::Result<T> {
+    read_limited(r, || max).await
+}
+
+/// `max` is asked once the size is known, because trust can change while waiting.
+pub async fn read_limited<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R, max: impl Fn() -> usize) -> io::Result<T> {
     let len = r.read_u32().await? as usize;
-    if len > max {
+    if len > max() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
     }
     let mut buf = vec![0u8; len];

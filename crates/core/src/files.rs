@@ -16,6 +16,8 @@ use std::{
 pub enum Source {
     Dir,
     Path(PathBuf),
+    /// An already open file, from Android.
+    #[cfg_attr(windows, allow(dead_code))]
     Open(File),
 }
 

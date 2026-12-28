@@ -1,0 +1,387 @@
+import { ScrollView, LineEdit, Slider, Switch, Palette } from "std-widgets.slint";
+
+export struct Device { id: string, name: string, kind: string, paired: bool, online: bool, status: string }
+export struct Transfer { xfer: string, title: string, detail: string, progress: float, busy: bool, asking: bool, failed: bool, path: string }
+export struct Note { key: string, app: string, title: string, text: string }
+export struct Player { id: string, name: string, title: string, artist: string, playing: bool }
+export struct Prefs { clipboard: bool, auto-accept: bool, notifications: bool, media: bool, remote-input: bool, file-menu: bool, download-dir: string }
+
+global Theme {
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <brush> page: dark ? #121b2b : #ffffff;
+    out property <brush> side: dark ? #0c1422 : #edf2f8;
+    out property <brush> line: dark ? #263349 : #d5deea;
+    out property <brush> ink: dark ? #e9eff8 : #10233f;
+    out property <brush> soft: dark ? #9fb0c8 : #52647d;
+    out property <brush> blue: dark ? #6f95ff : #2456e6;
+    out property <brush> on-blue: dark ? #0c1422 : #ffffff;
+    out property <brush> amber: #ffb31a;
+    out property <brush> pick: dark ? #1c2a44 : #ffffff;
+    out property <brush> bad: dark ? #ff9a8f : #b3261e;
+}
+
+component Label inherits Text {
+    color: Theme.ink;
+    font-size: 14px;
+    overflow: elide;
+}
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 34px;
+    min-width: label.preferred-width + 28px;
+    border-radius: 8px;
+    border-width: primary ? 0 : 1px;
+    border-color: Theme.line;
+    opacity: enabled ? 1 : 0.45;
+    background: primary ? (touch.has-hover ? Theme.blue.darker(8%) : Theme.blue) : (touch.has-hover ? Theme.side : transparent);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: scope;
+    label := Text {
+        text: root.text;
+        color: root.primary ? Theme.on-blue : Theme.ink;
+        font-size: 14px;
+        font-weight: root.primary ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    if scope.has-focus: Rectangle {
+        x: -3px; y: -3px; width: root.width + 6px; height: root.height + 6px;
+        border-radius: 11px; border-width: 2px; border-color: Theme.amber;
+    }
+}
+
+// The logo's two screens. Amber lights up when the device is connected.
+component Pair inherits Rectangle {
+    in property <bool> on;
+    width: 26px; height: 24px;
+    Rectangle { x: 0; y: 2px; width: 18px; height: 13px; border-radius: 3px; background: root.on ? Theme.blue : Theme.line; }
+    Rectangle { x: 13px; y: 6px; width: 11px; height: 16px; border-radius: 3px; background: root.on ? Theme.amber : Theme.line; }
+}
+
+component Row inherits Rectangle {
+    in property <Device> device;
+    in property <bool> picked;
+    callback clicked;
+    height: 54px;
+    border-radius: 9px;
+    background: picked ? Theme.pick : touch.has-hover ? Theme.pick.with-alpha(0.5) : transparent;
+    accessible-role: button;
+    accessible-label: device.name + ", " + device.status;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 10px; padding-right: 10px; spacing: 11px;
+        VerticalLayout { alignment: center; Pair { on: root.device.online && root.device.paired; } }
+        VerticalLayout {
+            alignment: center; spacing: 1px; horizontal-stretch: 1;
+            Label { text: root.device.name; font-weight: root.picked ? 600 : 500; }
+            Label { text: root.device.status; font-size: 12px; color: Theme.soft; }
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Heading inherits Label { font-size: 15px; font-weight: 600; }
+
+component Option inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> value;
+    callback toggled(bool);
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1; spacing: 1px;
+        Label { text: root.title; }
+        Label { text: root.hint; color: Theme.soft; font-size: 12px; wrap: word-wrap; }
+    }
+    VerticalLayout {
+        alignment: center;
+        s := Switch {
+            checked: root.value;
+            accessible-label: root.title;
+            toggled => { root.toggled(self.checked); }
+        }
+    }
+}
+
+component Dialog inherits Rectangle {
+    background: #0008;
+    TouchArea { }
+    Rectangle {
+        width: min(root.width - 48px, 440px);
+        height: box.preferred-height;
+        background: Theme.page;
+        border-radius: 14px;
+        box := VerticalLayout { padding: 24px; spacing: 14px; @children }
+    }
+}
+
+export component App inherits Window {
+    title: "Pairova";
+    icon: @image-url("../../../assets/pairova-64.png");
+    preferred-width: 880px; preferred-height: 580px;
+    min-width: 560px; min-height: 420px;
+    background: Theme.page;
+    default-font-size: 14px;
+
+    in property <[Device]> devices;
+    in property <[Transfer]> transfers;
+    in property <[Note]> notes;
+    in property <[Player]> players;
+    in-out property <float> volume: -1;
+    in property <Prefs> prefs;
+    in property <string> my-name;
+    in property <string> my-addrs;
+    in-out property <string> picked;
+    in property <Device> device;
+    in-out property <bool> settings;
+    in-out property <string> pair-id;
+    in-out property <string> pair-name;
+    in-out property <string> pair-code;
+    in-out property <bool> pair-waiting;
+    in-out property <string> toast;
+    in-out property <string> sending;
+    in-out property <bool> adding;
+
+    callback pick(string);
+    callback pair(string);
+    callback pair-answer(bool);
+    callback unpair(string);
+    callback send-files(string);
+    callback send-folder(string);
+    callback send-clip(string);
+    callback ring(string);
+    callback join(string);
+    callback answer(string, bool);
+    callback cancel(string);
+    callback show(string);
+    callback dismiss(string);
+    callback media(string, string);
+    callback set-volume(float);
+    callback set-pref(string, bool);
+    callback choose-dir;
+    callback rename(string);
+    callback connect(string);
+    callback refresh;
+    callback send-to(string);
+
+    HorizontalLayout {
+        Rectangle {
+            width: 236px;
+            background: Theme.side;
+            VerticalLayout {
+                padding: 12px; spacing: 4px;
+                HorizontalLayout {
+                    height: 38px; padding-left: 10px; spacing: 9px;
+                    VerticalLayout { alignment: center; Image { source: @image-url("../../../assets/pairova-64.png"); width: 22px; height: 22px; } }
+                    Label { text: "Pairova"; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start; spacing: 3px;
+                        for d in root.devices: Row {
+                            device: d;
+                            picked: d.id == root.picked && !root.settings;
+                            clicked => { root.settings = false; root.pick(d.id); }
+                        }
+                        if root.devices.length == 0: VerticalLayout {
+                            padding: 10px;
+                            Label { text: "Open Pairova on another device on this network. It shows up here."; wrap: word-wrap; color: Theme.soft; }
+                        }
+                    }
+                }
+                Action { text: "Add by IP address"; clicked => { root.adding = true; } }
+                Rectangle { height: 4px; }
+                Action { text: "Settings"; clicked => { root.settings = !root.settings; } }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if root.settings: ScrollView {
+                VerticalLayout {
+                    padding: 26px; spacing: 18px; alignment: start;
+                    Label { text: "Settings"; font-size: 22px; font-weight: 700; }
+                    VerticalLayout {
+                        spacing: 6px;
+                        Label { text: "This device's name"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            name := LineEdit { text: root.my-name; horizontal-stretch: 1; accepted(t) => { root.rename(t); } }
+                            Action { text: "Rename"; clicked => { root.rename(name.text); } }
+                        }
+                        Label { text: "Address: " + root.my-addrs; color: Theme.soft; font-size: 12px; }
+                    }
+                    VerticalLayout {
+                        spacing: 6px;
+                        Label { text: "Save received files in"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Label { text: root.prefs.download-dir; color: Theme.soft; vertical-alignment: center; horizontal-stretch: 1; }
+                            Action { text: "Change"; clicked => { root.choose-dir(); } }
+                        }
+                    }
+                    Option { title: "Sync clipboard"; hint: "Text you copy here appears on your other devices, and theirs here. Entries marked secret by password managers are skipped."; value: root.prefs.clipboard; toggled(v) => { root.set-pref("clipboard", v); } }
+                    Option { title: "Accept files automatically"; hint: "Files from paired devices are saved without asking."; value: root.prefs.auto-accept; toggled(v) => { root.set-pref("auto_accept", v); } }
+                    Option { title: "Show phone notifications"; hint: "Dismissing one here also clears it on the phone."; value: root.prefs.notifications; toggled(v) => { root.set-pref("notifications", v); } }
+                    Option { title: "Share media controls"; hint: "Paired devices can pause, skip and change the volume here."; value: root.prefs.media; toggled(v) => { root.set-pref("media", v); } }
+                    Option { title: "Allow remote input"; hint: "Paired phones can move the pointer and type here. Off until you turn it on."; value: root.prefs.remote-input; toggled(v) => { root.set-pref("remote_input", v); } }
+                    Option { title: "Add to right-click menu"; hint: "Send files and folders straight from your file manager."; value: root.prefs.file-menu; toggled(v) => { root.set-pref("file_menu", v); } }
+                }
+            }
+            if !root.settings && root.device.id == "": VerticalLayout {
+                alignment: center; padding: 40px; spacing: 10px;
+                Label { text: "No device selected"; font-size: 18px; font-weight: 600; horizontal-alignment: center; }
+                Label { text: "Both devices need to be on the same network with Pairova open. If yours is missing, add it by IP address."; wrap: word-wrap; horizontal-alignment: center; color: Theme.soft; }
+                HorizontalLayout { alignment: center; Action { text: "Search again"; clicked => { root.refresh(); } } }
+            }
+            if !root.settings && root.device.id != "" && !root.device.paired: VerticalLayout {
+                alignment: center; padding: 40px; spacing: 12px;
+                Label { text: root.device.name; font-size: 22px; font-weight: 700; horizontal-alignment: center; }
+                Label { text: "Pair once and the two devices will find each other from then on."; color: Theme.soft; wrap: word-wrap; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; Action { primary: true; text: "Pair"; clicked => { root.pair(root.device.id); } } }
+            }
+            if !root.settings && root.device.paired: ScrollView {
+                VerticalLayout {
+                    padding: 26px; spacing: 22px; alignment: start;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Label { text: root.device.name; font-size: 22px; font-weight: 700; }
+                            Label { text: root.device.status; color: Theme.soft; }
+                        }
+                        VerticalLayout { alignment: center; Action { text: "Unpair"; clicked => { root.unpair(root.device.id); } } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: start;
+                        Action { primary: true; enabled: root.device.online; text: "Send files"; clicked => { root.send-files(root.device.id); } }
+                        Action { enabled: root.device.online; text: "Send folder"; clicked => { root.send-folder(root.device.id); } }
+                        Action { enabled: root.device.online; text: "Send clipboard"; clicked => { root.send-clip(root.device.id); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: start;
+                        Action { enabled: root.device.online; text: "Ring it"; clicked => { root.ring(root.device.id); } }
+                        if root.device.kind == "android": Action { text: "Join direct link"; clicked => { root.join(root.device.id); } }
+                    }
+                    if root.transfers.length > 0: VerticalLayout {
+                        spacing: 10px;
+                        Heading { text: "Transfers"; }
+                        for t in root.transfers: VerticalLayout {
+                            spacing: 5px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center;
+                                    Label { text: t.title; }
+                                    Label { text: t.detail; font-size: 12px; color: t.failed ? Theme.bad : Theme.soft; wrap: word-wrap; }
+                                }
+                                if t.asking: Action { primary: true; text: "Accept"; clicked => { root.answer(t.xfer, true); } }
+                                if t.asking: Action { text: "Decline"; clicked => { root.answer(t.xfer, false); } }
+                                if t.busy && !t.asking: Action { text: "Cancel"; clicked => { root.cancel(t.xfer); } }
+                                if t.path != "": Action { text: "Show"; clicked => { root.show(t.path); } }
+                            }
+                            if t.busy && !t.asking: Rectangle {
+                                height: 5px; border-radius: 2.5px; background: Theme.line;
+                                accessible-role: progress-indicator;
+                                accessible-value: t.progress * 100;
+                                Rectangle { x: 0; width: parent.width * t.progress; border-radius: 2.5px; background: Theme.blue; }
+                            }
+                        }
+                    }
+                    if root.players.length > 0 || root.volume >= 0: VerticalLayout {
+                        spacing: 10px;
+                        Heading { text: "Playing on " + root.device.name; }
+                        for p in root.players: HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; alignment: center;
+                                Label { text: p.title == "" ? p.name : p.title; }
+                                Label { text: p.artist == "" ? p.name : p.artist; font-size: 12px; color: Theme.soft; }
+                            }
+                            Action { text: "Previous"; clicked => { root.media(p.id, "prev"); } }
+                            Action { text: p.playing ? "Pause" : "Play"; clicked => { root.media(p.id, "play_pause"); } }
+                            Action { text: "Next"; clicked => { root.media(p.id, "next"); } }
+                        }
+                        if root.volume >= 0: HorizontalLayout {
+                            spacing: 12px;
+                            Label { text: "Volume"; color: Theme.soft; vertical-alignment: center; }
+                            Slider { minimum: 0; maximum: 100; value: root.volume; accessible-label: "Volume"; released(v) => { root.set-volume(v); } }
+                        }
+                    }
+                    if root.notes.length > 0: VerticalLayout {
+                        spacing: 10px;
+                        Heading { text: "Notifications"; }
+                        for n in root.notes: HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; alignment: center;
+                                Label { text: n.title == "" ? n.app : n.title; font-weight: 500; }
+                                Label { text: n.text; wrap: word-wrap; color: Theme.soft; }
+                                Label { text: n.app; font-size: 12px; color: Theme.soft; }
+                            }
+                            VerticalLayout { alignment: center; Action { text: "Dismiss"; clicked => { root.dismiss(n.key); } } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.pair-code != "": Dialog {
+        Label { text: "Pair with " + root.pair-name + "?"; font-size: 18px; font-weight: 700; wrap: word-wrap; }
+        Label { text: "Check that " + root.pair-name + " shows the same code."; color: Theme.soft; wrap: word-wrap; }
+        Rectangle {
+            height: 78px; border-radius: 10px; background: Theme.side;
+            Text { text: root.pair-code; font-size: 40px; font-weight: 700; letter-spacing: 6px; color: Theme.ink; accessible-label: root.pair-code; }
+        }
+        if root.pair-waiting: Label { text: "Waiting for the other device"; color: Theme.soft; horizontal-alignment: center; }
+        HorizontalLayout {
+            spacing: 8px; alignment: end;
+            Action { text: root.pair-waiting ? "Cancel" : "They differ"; clicked => { root.pair-answer(false); } }
+            if !root.pair-waiting: Action { primary: true; text: "Codes match"; clicked => { root.pair-answer(true); } }
+        }
+    }
+    if root.adding: Dialog {
+        Label { text: "Add a device by IP address"; font-size: 18px; font-weight: 700; wrap: word-wrap; }
+        Label { text: "Find the address in Settings on the other device."; color: Theme.soft; wrap: word-wrap; }
+        addr := LineEdit { placeholder-text: "192.168.1.20"; accepted(t) => { root.adding = false; root.connect(t); } }
+        HorizontalLayout {
+            spacing: 8px; alignment: end;
+            Action { text: "Cancel"; clicked => { root.adding = false; } }
+            Action { primary: true; text: "Connect"; clicked => { root.adding = false; root.connect(addr.text); } }
+        }
+    }
+    if root.sending != "": Dialog {
+        Label { text: "Send " + root.sending; font-size: 18px; font-weight: 700; wrap: word-wrap; }
+        for d in root.devices: VerticalLayout {
+            if d.paired && d.online: Action { text: d.name; clicked => { root.send-to(d.id); } }
+        }
+        Label { text: "Only connected devices are listed."; color: Theme.soft; font-size: 12px; }
+        HorizontalLayout { alignment: end; Action { text: "Cancel"; clicked => { root.sending = ""; } } }
+    }
+    if root.toast != "": Rectangle {
+        y: root.height - self.height - 16px;
+        width: min(root.width - 32px, msg.preferred-width + 36px);
+        height: msg.preferred-height + 22px;
+        border-radius: 10px;
+        background: Theme.ink;
+        msg := Text { width: min(root.width - 68px, self.preferred-width); text: root.toast; color: Theme.page; wrap: word-wrap; font-size: 14px; accessible-role: text; }
+        TouchArea { clicked => { root.toast = ""; } }
+    }
+}

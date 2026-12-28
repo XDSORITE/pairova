@@ -1,0 +1,38 @@
+title: How to send files from Android to Linux over Wi-Fi
+description: Send photos, videos and folders from an Android phone to Ubuntu, Fedora or Arch over Wi-Fi, without a cable or a cloud account.
+---
+<article class="wrap">
+<h1>How to send files from Android to Linux over Wi-Fi</h1>
+<p>You need Pairova on both the phone and the computer, and both on the same Wi-Fi. Files go straight from one to the other, so the size limit is your free disk space.</p>
+<h2>1. Install Pairova on Linux</h2>
+<p>Get the package for your distribution from the <a href="{{base}}#download">download page</a>, then install it:</p>
+<pre><code># Ubuntu, Debian, Mint, Pop!_OS
+sudo apt install ./pairova*.deb
+
+# Fedora
+sudo dnf install ./pairova*.rpm
+
+# Arch, Manjaro
+sudo pacman -U pairova*.pkg.tar.zst</code></pre>
+<h2>2. Install it on the phone</h2>
+<p>Open the download page on the phone, get the APK and install it. On first start, Pairova explains each permission it asks for. Allow it to run in the background, or Android will disconnect it when the screen is off.</p>
+<h2>3. Pair them</h2>
+<p>Open Pairova on both. Tap your computer's name on the phone. Both screens show a six-digit code; confirm on both if it is the same.</p>
+<h2>4. Send</h2>
+<ul>
+<li>From any app, tap Share and pick Pairova.</li>
+<li>From Pairova, tap Send files or Send folder.</li>
+</ul>
+<p>Files land in <code>Downloads/Pairova</code> on the computer.</p>
+<h2>From Linux to the phone</h2>
+<p>Right-click a file in Dolphin, GNOME Files, Nemo, Caja or Thunar and choose Pairova. From a terminal:</p>
+<pre><code>pairova send holiday.mp4 ~/Pictures/Trip</code></pre>
+<h2>If the phone doesn't show up</h2>
+<p>Guest Wi-Fi often blocks devices from seeing each other, so use the main network. If you run a firewall, open port 47110:</p>
+<pre><code># ufw (Ubuntu)
+sudo ufw allow Pairova
+
+# firewalld (Fedora, openSUSE)
+sudo firewall-cmd --permanent --add-service=pairova
+sudo firewall-cmd --reload</code></pre>
+</article>

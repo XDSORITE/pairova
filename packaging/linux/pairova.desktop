@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Pairova
+GenericName=Device link
+Comment=Share files, clipboard and notifications between your devices
+Exec=pairova
+Icon=pairova
+Categories=Network;Utility;FileTransfer;
+Keywords=phone;android;windows;share;send;files;clipboard;sync;transfer;
+StartupWMClass=pairova
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit background service
+Exec=pairova quit

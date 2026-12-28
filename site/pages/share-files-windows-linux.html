@@ -1,0 +1,21 @@
+title: Share files between Windows and Linux without setting up Samba
+description: Move files and folders between a Windows PC and a Linux computer on the same network, with a right-click and no Samba, SSH or USB stick.
+---
+<article class="wrap">
+<h1>Share files between Windows and Linux without setting up Samba</h1>
+<p>A network share makes sense when two computers use the same folder all day. To move a few files now and then, it is a lot of setup. Pairova sends them directly from the right-click menu.</p>
+<h2>Set it up once</h2>
+<ol>
+<li><a href="{{base}}#download">Download Pairova</a> for both computers. There is a native version for Windows on ARM as well.</li>
+<li>In the Windows installer, keep the firewall option ticked so the Linux computer can reach the PC.</li>
+<li>Open Pairova on both, pick the other computer and choose Pair. Confirm if both show the same code.</li>
+</ol>
+<h2>Send from Windows</h2>
+<p>Right-click a file or folder, choose Show more options on Windows 11, then Send with Pairova. The Send to menu works too, and is the better choice for a large selection.</p>
+<h2>Send from Linux</h2>
+<p>Right-click in your file manager, or run <code>pairova send file.zip</code>.</p>
+<h2>Copy and paste across both</h2>
+<p>With clipboard sync on, text you copy on one computer can be pasted on the other. Entries that password managers mark as secret are left out.</p>
+<h2>When a network share is the better choice</h2>
+<p>Use Samba or NFS if both computers need to open and edit the same files in place, or if several people share a folder. Pairova makes copies.</p>
+</article>

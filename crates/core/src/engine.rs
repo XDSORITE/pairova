@@ -1,13 +1,13 @@
 use crate::{
     discovery::{self, Beacon},
-    files::{self, Item, Sink, Source},
+    files::{self, Item, Sink},
     frame,
     identity::{commit, direct_credentials, hex, id_of, pair_code, random, Identity},
     net::{self, Link},
     store::{clean_name, Paired, Store},
     tls::{self, Stream, Tls},
     transfer::{self, Fail},
-    wire::{Command, DeviceView, Entry, Event, FdItem, Kind, TransferView, Wire},
+    wire::{Command, DeviceView, Event, FdItem, Kind, TransferView, Wire},
 };
 use std::{
     collections::HashMap,
@@ -243,7 +243,11 @@ impl Core {
             let s = self.store();
             (s.name().to_string(), s.settings().clone())
         };
-        self.emit(Event::State { id: self.me.id().into(), name, port: self.port, devices, transfers, settings });
+        let mut addrs = net::interfaces().into_iter().filter(|i| i.ip.is_ipv4() && i.link > Link::Virtual).map(|i| i.ip.to_string()).collect::<Vec<_>>().join(", ");
+        if self.port != crate::PORT {
+            addrs += &format!(" (port {})", self.port);
+        }
+        self.emit(Event::State { id: self.me.id().into(), name, port: self.port, addrs, devices, transfers, settings });
     }
 
     // ---- main loop -------------------------------------------------------------------------
@@ -491,7 +495,7 @@ impl Core {
         if !they_know_us && self.store().remove(&id) {
             self.emit(Event::PairDone { id: id.clone(), name: name.clone(), ok: false });
         }
-        let mut paired = self.is_paired(&id);
+        let paired = self.is_paired(&id);
 
         let (tx, mut rx) = mpsc::unbounded_channel::<Wire>();
         let conn = {
@@ -546,22 +550,17 @@ impl Core {
         };
         let reader = async {
             loop {
-                let max = if paired { frame::MAX_PAIRED } else { frame::MAX_UNPAIRED };
-                let read = frame::read::<_, Wire>(&mut rd, max);
-                let msg = if paired {
-                    read.await
-                } else {
-                    match timeout(Duration::from_secs(180), read).await {
-                        Ok(m) => m,
-                        Err(_) => break,
-                    }
+                let max = || if self.is_paired(&id) { frame::MAX_PAIRED } else { frame::MAX_UNPAIRED };
+                let mut read = std::pin::pin!(frame::read_limited::<_, Wire>(&mut rd, max));
+                let msg = match timeout(Duration::from_secs(180), &mut read).await {
+                    Ok(m) => m,
+                    Err(_) if self.is_paired(&id) => read.await,
+                    Err(_) => break,
                 };
                 match msg {
                     Ok(m) => self.on_wire(&id, m),
-                    Err(e) if e.kind() == io::ErrorKind::InvalidData && paired => break,
                     Err(_) => break,
                 }
-                paired = self.is_paired(&id);
             }
         };
         tokio::select! { _ = writer => {}, _ = reader => {} }
@@ -679,7 +678,9 @@ impl Core {
     // ---- pairing ---------------------------------------------------------------------------
 
     fn begin_pair(&self, id: &str) {
-        if self.is_paired(id) {
+        // Pressing Pair twice must not swap the code while someone is comparing it.
+        let running = self.st().pairing.get(id).is_some_and(|p| p.at.elapsed() < Duration::from_secs(120));
+        if running || self.is_paired(id) {
             return;
         }
         let mine = hex(&random::<32>());
@@ -1238,6 +1239,7 @@ fn view(xfer: &str, id: &str, name: &str, label: &str, count: u64, total: u64, o
 
 #[cfg(unix)]
 fn from_fds(items: Vec<FdItem>) -> Vec<Item> {
+    use crate::{files::Source, wire::Entry};
     use std::os::fd::FromRawFd;
     items
         .into_iter()

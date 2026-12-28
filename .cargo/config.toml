@@ -1,0 +1,3 @@
+[target.'cfg(all(windows, target_env = "msvc"))']
+# No Visual C++ runtime to install first.
+rustflags = ["-C", "target-feature=+crt-static"]

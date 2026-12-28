@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pairova
+Comment=Keeps your devices linked
+Exec=pairova daemon
+Icon=pairova
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

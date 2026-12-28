@@ -1,0 +1,41 @@
+name: pairova
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: net
+priority: optional
+maintainer: XDSORITE <96521325+XDSORITE@users.noreply.github.com>
+vendor: XDSORITE
+homepage: https://xdsorite.github.io/pairova/
+license: GPL-3.0-only
+description: |
+  Share files, clipboard and notifications between your devices.
+  Pairova links Windows, Linux and Android devices over your own network.
+  Connections are encrypted and direct, with no account and no server.
+depends: []
+recommends: [xdg-utils]
+scripts:
+  postinstall: packaging/linux/reload.sh
+  postremove: packaging/linux/reload.sh
+contents:
+  - { src: dist/bin/pairova, dst: /usr/bin/pairova, file_info: { mode: 0755 } }
+  - { src: packaging/linux/pairova.desktop, dst: /usr/share/applications/pairova.desktop }
+  - { src: packaging/linux/autostart.desktop, dst: /etc/xdg/autostart/pairova.desktop, type: config }
+  - { src: packaging/linux/pairova.metainfo.xml, dst: /usr/share/metainfo/io.github.xdsorite.pairova.metainfo.xml }
+  - { src: packaging/linux/nautilus.py, dst: /usr/share/nautilus-python/extensions/pairova.py }
+  - { src: packaging/linux/firewalld.xml, dst: /usr/lib/firewalld/services/pairova.xml }
+  - { src: packaging/linux/ufw.profile, dst: /etc/ufw/applications.d/pairova }
+  - { src: assets/pairova.svg, dst: /usr/share/icons/hicolor/scalable/apps/pairova.svg }
+  - { src: assets/pairova-128.png, dst: /usr/share/icons/hicolor/128x128/apps/pairova.png }
+  - { src: assets/pairova-48.png, dst: /usr/share/icons/hicolor/48x48/apps/pairova.png }
+  - { src: LICENSE, dst: /usr/share/doc/pairova/LICENSE }
+  - { src: NOTICE, dst: /usr/share/doc/pairova/NOTICE }
+overrides:
+  deb:
+    depends: [libc6]
+    recommends: [xdg-utils, python3-nautilus]
+  rpm:
+    depends: [glibc]
+    recommends: [xdg-utils, nautilus-python]
+  archlinux:
+    depends: [glibc]

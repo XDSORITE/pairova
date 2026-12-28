@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>Pairova</short>
+  <description>Lets paired devices on your network reach this computer.</description>
+  <port protocol="tcp" port="47110"/>
+  <port protocol="udp" port="47110"/>
+</service>

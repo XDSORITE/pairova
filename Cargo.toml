@@ -23,3 +23,8 @@ strip = "symbols"
 opt-level = 3
 [profile.release.package.rustls]
 opt-level = 3
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false

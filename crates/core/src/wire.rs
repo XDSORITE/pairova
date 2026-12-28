@@ -71,6 +71,8 @@ pub enum Event {
         id: String,
         name: String,
         port: u16,
+        /// This device's own addresses, for pairing by hand.
+        addrs: String,
         devices: Vec<DeviceView>,
         transfers: Vec<TransferView>,
         settings: Settings,

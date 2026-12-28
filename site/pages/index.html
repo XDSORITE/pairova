@@ -1,0 +1,91 @@
+title: Pairova: share files and clipboard between Windows, Linux and Android
+description: Free, open source app that sends files, folders, clipboard text and notifications between Windows, Linux and Android over your own Wi-Fi. No account, no cloud.
+---
+<div class="wrap hero">
+  <div class="wide"><div class="inner">
+    <h1>Send files between Windows, Linux and Android</h1>
+    <p>Pairova links your computers and phone over your own network. Share files, folders and the clipboard, see phone notifications on your PC, and use your phone as a touchpad. There is no account, and nothing goes through a cloud.</p>
+    <a class="get" id="get" href="#download">Download Pairova</a>
+    <a class="alt" href="#download">All downloads</a>
+    <small>Free and open source. Version {{version}}, an early pre-release.</small>
+  </div></div>
+  <div class="tall" role="group" aria-label="Pairing demo">
+    <div id="before">
+      <h2>Pair with Laptop?</h2>
+      <p>Check that both screens show the same code.</p>
+      <div class="code" data-code>482 913</div>
+      <p>If the codes match, nobody is sitting in between.</p>
+    </div>
+    <div id="after" hidden>
+      <h2>Connected to Laptop</h2>
+      <p>Battery 81%</p>
+      <ul class="log" id="log" aria-live="polite"></ul>
+    </div>
+    <button id="match">Codes match</button>
+  </div>
+</div>
+
+<section id="download"><div class="wrap">
+  <h2>Download</h2>
+  <p>Install it on each device you want to link. This is version {{version}}, a pre-release: the main features work, and some still need testing on more hardware. <a href="{{release}}">Read the release notes</a>.</p>
+  <div class="scroll"><table>
+    <thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Good to know</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Windows 10 and 11</th><td><a href="{{windows-x64}}">Installer (.exe)</a><br><a href="{{windows-x64-zip}}">Portable (.zip)</a></td><td>For Intel and AMD. Windows may warn about an unknown publisher because the file is not signed yet: choose More info, then Run anyway.</td></tr>
+      <tr><th scope="row">Windows on ARM</th><td><a href="{{windows-arm64}}">Installer (.exe)</a><br><a href="{{windows-arm64-zip}}">Portable (.zip)</a></td><td>A native build for Snapdragon laptops, not emulated.</td></tr>
+      <tr><th scope="row">Ubuntu, Debian, Mint, Pop!_OS</th><td><a href="{{deb-amd64}}">64-bit (.deb)</a><br><a href="{{deb-arm64}}">ARM (.deb)</a></td><td><code>sudo apt install ./pairova*.deb</code></td></tr>
+      <tr><th scope="row">Fedora, openSUSE</th><td><a href="{{rpm-x86_64}}">64-bit (.rpm)</a><br><a href="{{rpm-aarch64}}">ARM (.rpm)</a></td><td><code>sudo dnf install ./pairova*.rpm</code></td></tr>
+      <tr><th scope="row">Arch, Manjaro, EndeavourOS</th><td><a href="{{arch-x86_64}}">64-bit (.pkg.tar.zst)</a></td><td><code>sudo pacman -U pairova*.pkg.tar.zst</code></td></tr>
+      <tr><th scope="row">Other Linux</th><td><a href="{{tar-x86_64}}">64-bit (.tar.gz)</a><br><a href="{{tar-aarch64}}">ARM (.tar.gz)</a></td><td>Unpack it and run <code>./pairova setup</code>. Needs glibc 2.35 or newer.</td></tr>
+      <tr><th scope="row">Android 8 and newer</th><td><a href="{{android}}">App (.apk)</a></td><td>Open the file and allow installs from your browser when Android asks.</td></tr>
+      <tr><th scope="row">Chrome and Edge</th><td><a href="{{chrome}}">Extension (.zip)</a></td><td>Needs the desktop app. <a href="{{base}}browser-extension.html">How to add it</a></td></tr>
+      <tr><th scope="row">Firefox</th><td><a href="{{firefox}}">Extension (.zip)</a></td><td>Temporary install until it is on the add-ons site. <a href="{{base}}browser-extension.html">How to add it</a></td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>What it does</h2>
+  <div class="features">
+    <div class="lead"><h3>Files and folders, by the fastest path</h3><p>Pairova tries every connection between two devices at once: Ethernet, Wi-Fi, Wi-Fi Direct or a VPN. For big transfers it measures them and uses the quickest. If the connection drops, the transfer picks up where it stopped.</p></div>
+    <div><h3>Right-click to send</h3><p>Send straight from Windows Explorer, Dolphin, GNOME Files, Nemo, Caja and Thunar. On Android, use the share button in any app.</p></div>
+    <div><h3>Shared clipboard</h3><p>Copy on one computer and paste on the other, or on your phone. Android stops apps from reading the clipboard in the background, so sending from the phone takes one tap.</p></div>
+    <div><h3>Phone notifications on your PC</h3><p>Read them without picking up the phone. Dismiss one on either side and it goes away on both.</p></div>
+    <div><h3>Media and volume</h3><p>Pause, skip and turn down what is playing on another device.</p></div>
+    <div><h3>Phone as touchpad and keyboard</h3><p>Move the pointer, scroll and type from the sofa. Off until you allow it on the computer.</p></div>
+    <div><h3>Find your phone</h3><p>Make it ring at full volume, even on silent, and check its battery from your desk.</p></div>
+    <div><h3>In your browser</h3><p>Send a page, link, picture or selected text from Chrome, Edge or Firefox.</p></div>
+    <div><h3>Light on battery and memory</h3><p>{{light}}</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Set it up</h2>
+  <ol class="steps">
+    <li><h3>Install it on both devices</h3><p>Connect them to the same network and open Pairova. Each one shows up on the other.</p></li>
+    <li><h3>Compare six digits</h3><p>Choose Pair. Both screens show a code. If the codes are the same, confirm on both.</p></li>
+    <li><h3>Send something</h3><p>From now on the two devices find each other by themselves whenever they share a network.</p></li>
+  </ol>
+</div></section>
+
+<section><div class="wrap">
+  <h2>How it compares</h2>
+  <p>KDE Connect and LocalSend are both good, and both free. This is where they differ from Pairova.</p>
+  <div class="scroll"><table>
+    <thead><tr><th scope="col"></th><th scope="col">Pairova</th><th scope="col">KDE Connect</th><th scope="col">LocalSend</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Works on</th><td>Windows, Linux, Android</td><td>Windows, Linux, Android, macOS, iPhone</td><td>Windows, Linux, Android, macOS, iPhone</td></tr>
+      <tr><th scope="row">Files and folders</th><td>Yes, and interrupted transfers resume</td><td>Yes</td><td>Yes</td></tr>
+      <tr><th scope="row">Clipboard sync</th><td>Yes</td><td>Yes</td><td>No, you send text by hand</td></tr>
+      <tr><th scope="row">Notifications, media, touchpad</th><td>Yes</td><td>Yes</td><td>No</td></tr>
+      <tr><th scope="row">Wi-Fi Direct</th><td>Yes, hosted by an Android phone. Experimental</td><td>No</td><td>No</td></tr>
+      <tr><th scope="row">Maturity</th><td>New, pre-release</td><td>Many years of use</td><td>Established</td></tr>
+    </tbody>
+  </table></div>
+  <p style="margin-top:1em">Need an iPhone or a Mac in the mix today? Use one of the other two. <a href="{{base}}kde-connect-alternative.html">A longer comparison</a></p>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Questions</h2>
+  {{faq}}
+</div></section>

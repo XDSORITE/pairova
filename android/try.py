@@ -141,7 +141,7 @@ def screen_control(d, phone):
     assert says("off", "asking")["op"] == "off", "it is off until someone turns it on"
     ok("screen control is off by default")
     tap("Let paired computers control this phone", scroll=4)
-    find("Accessibility settings")
+    find("Touch and typing")
     shot("9-screen-setting")
 
     pc("start", max=1600, fps=60)

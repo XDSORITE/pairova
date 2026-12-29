@@ -131,6 +131,17 @@ if not store:
     # The second copy plays a phone that says yes but has no picture to show.
     body = lambda op: lambda e: e["ev"] == "app" and e["body"].get("k") == "screen" and e["body"]["op"] == op
     viewer = subprocess.Popen([exe, "screen", ca["id"]])
+    time.sleep(4)
+    shot("viewer-question")
+    asked = []
+    while not b.q.empty():
+        asked.append(b.q.get())
+    assert not any(map(body("start"), asked)), "it asked the phone before it had the decoder"
+    assert viewer.poll() is None, "the viewer crashed"
+    viewer.kill()
+    subprocess.run([exe, "decoder", "install"], check=True, timeout=60)
+    ok("video decoder downloaded and loaded")
+    viewer = subprocess.Popen([exe, "screen", ca["id"]])
     b.wait(body("start"))
     b.send(cmd="app", id=cb["id"], body={"k": "screen", "op": "asking"})
     time.sleep(2)

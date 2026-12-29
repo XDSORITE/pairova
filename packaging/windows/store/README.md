@@ -13,6 +13,7 @@ Microsoft signs Store apps itself, so this version installs without the "unknown
 | Start at sign-in | Registry | Declared in the package. Switch it off in Task Manager > Startup apps |
 | Firewall | Local network only | Port 47110 only. A package can't limit a rule to the local network |
 | Settings | `%LOCALAPPDATA%\Pairova` | `%LOCALAPPDATA%\Packages\<name>\LocalState`, removed on uninstall |
+| Video decoder | `decoder` in the settings folder | The same. `try.ps1` checks that it loads there |
 | Version | 0.1.1 | 1.1.1.0. The Store wants a first number above 0, so it is always one higher |
 
 The two versions keep separate settings. Use one of them, not both.
@@ -34,6 +35,22 @@ The two versions keep separate settings. Use one of them, not both.
 
    The pictures are `listing-device.png` and `listing-settings.png` in the `try-windows-x64` download.
 6. Before submitting, install the package on a real PC once, sign out and in again, and check that the icon appears next to the clock without a window opening. The build machines can't sign in again, so they only check that Windows has it switched on. To install it, unpack the `.msix` with 7-Zip, turn on Developer Mode in Windows' settings and run `Add-AppxPackage -Register AppxManifest.xml` in that folder. Remove it afterwards.
+
+## The video decoder
+
+Showing a phone's screen downloads Cisco's OpenH264 library, after asking. The Store policies (7.20) allow that as far as we can tell, but the reviewer decides:
+
+- 10.2.2 forbids code that changes what the app was described to do, so the description has to mention the phone screen and the download.
+- 10.2.3 forbids offering unrelated software. This one only makes a feature work.
+- 10.2.4 wants software that the main features depend on named at the start of the description. This is one extra feature, so the texts below name it further down.
+
+When a version with phone screen control goes to the Store, add this to the description:
+
+> See and control your phone's screen from your PC. The first time, Pairova asks to download the OpenH264 video decoder (0.5 MB) from Cisco.
+
+and this to the notes for certification:
+
+> The first time a phone's screen is shown, the app asks to download openh264-2.7.0-win64.dll or openh264-2.7.0-win-arm64.dll, signed by Cisco, from ciscobinary.openh264.org. Cisco's licence requires a separate download. The app loads the file only if its SHA-256 matches the one built into the app. It can be removed in Settings.
 
 ## Listing
 

@@ -38,6 +38,12 @@ if ($asked) { throw "Windows asked about the firewall" }
 Get-ChildItem "$data\LocalState" | Format-Table Name, Length | Out-String
 if ($failed) { throw "the Store version did not work" }
 
+# Loading a file from the package's own data folder is what a Store app might not be allowed to do.
+$d = Start-Process $exe -ArgumentList decoder, install -Wait -PassThru
+Get-ChildItem "$data\LocalState\decoder" | Format-Table Name, Length | Out-String
+if ($d.ExitCode -or -not (Test-Path "$data\LocalState\decoder\openh264-*.dll")) { throw "the video decoder does not work in the Store version" }
+"PASS video decoder downloaded and loaded"
+
 & $exe quit | Out-Null
 $env:PAIROVA_CONFIG = $b; & target\release\pairova.exe quit | Out-Null; Remove-Item Env:PAIROVA_CONFIG
 Start-Sleep 2

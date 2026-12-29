@@ -1,11 +1,34 @@
-//! Decodes a clip made on the spot, the way a phone would send it.
+//! Decodes a clip made on the spot, the way a phone would send it. Needs the internet: this is the only test of
+//! the real download, so it has to fail without it.
 
 use openh264::{
     encoder::{Encoder, EncoderConfig, FrameType, VuiConfig},
     formats::YUVBuffer,
     OpenH264API,
 };
-use pairova_video::{Decoder, Painter, Picture};
+use pairova_video::{codec, Decoder, Painter, Picture};
+use std::{path::PathBuf, sync::OnceLock};
+
+/// Cisco's library, downloaded once for all tests.
+fn library() -> PathBuf {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("decoder");
+        codec::remove(&dir).unwrap();
+        assert!(!codec::installed(&dir));
+        assert_eq!(codec::load(&dir).err(), Some(codec::Fault::Missing));
+        let mut last = 0.0;
+        codec::install(&dir, |p| last = p).expect("the download from Cisco works");
+        assert_eq!(last, 1.0);
+        assert!(codec::installed(&dir));
+        dir
+    });
+    dir.clone()
+}
+
+fn decoder() -> Decoder {
+    Decoder::new(codec::load(&library()).unwrap()).unwrap()
+}
 
 /// Dark on the left, light on the right, with one colour everywhere.
 fn frame(w: usize, h: usize, light: u8) -> YUVBuffer {
@@ -16,13 +39,13 @@ fn frame(w: usize, h: usize, light: u8) -> YUVBuffer {
 
 fn encoder(hd: bool) -> Encoder {
     let vui = if hd { VuiConfig::bt709() } else { VuiConfig::bt601() };
-    Encoder::with_api_config(OpenH264API::from_source(), EncoderConfig::new().vui(vui)).unwrap()
+    Encoder::with_api_config(OpenH264API::from_blob_path(codec::path(&library())).unwrap(), EncoderConfig::new().vui(vui)).unwrap()
 }
 
 #[test]
 fn a_clip_becomes_pixels() {
     let mut enc = encoder(true);
-    let (mut dec, mut pic, mut painter) = (Decoder::new().unwrap(), Picture::default(), Painter::default());
+    let (mut dec, mut pic, mut painter) = (decoder(), Picture::default(), Painter::default());
     for i in 0..6u8 {
         // The phone turns on its side halfway.
         let (w, h) = if i < 3 { (96, 208) } else { (208, 96) };
@@ -56,7 +79,7 @@ fn damaged_packets_do_no_harm() {
         x as usize
     };
     for _ in 0..300 {
-        let (mut dec, mut pic) = (Decoder::new().unwrap(), Picture::default());
+        let (mut dec, mut pic) = (decoder(), Picture::default());
         for (i, p) in packets.iter().enumerate() {
             let mut p = p.clone();
             for _ in 0..next() % 4 {
@@ -68,7 +91,7 @@ fn damaged_packets_do_no_harm() {
             Painter::default().paint(&pic, dec.colors, 50, 90, &mut vec![[0; 3]; 50 * 90]);
         }
     }
-    let mut dec = Decoder::new().unwrap();
+    let mut dec = decoder();
     for junk in [&b""[..], &[0, 0, 1, 0x67], &[0, 0, 1, 0x67, 66, 0, 0, 0], &[0xff; 4000]] {
         assert!(!dec.decode(junk, true, &mut Picture::default()).unwrap_or(false));
     }

@@ -23,8 +23,6 @@ strip = "symbols"
 opt-level = 3
 [profile.release.package.rustls]
 opt-level = 3
-[profile.release.package.openh264-sys2]
-opt-level = 3
 [profile.release.package.pairova-video]
 opt-level = 3
 
@@ -33,7 +31,5 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 # Too slow to watch otherwise.
-[profile.dev.package.openh264-sys2]
-opt-level = 3
 [profile.dev.package.pairova-video]
 opt-level = 2

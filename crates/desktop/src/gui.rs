@@ -1,6 +1,7 @@
 //! The window. A separate short-lived process, so closing it gives all its memory back.
 
-use crate::{human, ipc};
+use crate::{decoder_dir, human, ipc};
+use pairova_video::codec;
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
@@ -339,6 +340,17 @@ fn wire(app: &App) {
             a.set_pair_code("".into());
         }
     });
+    app.set_credit(codec::CREDIT.into());
+    app.set_licence(licence().into());
+    let look = with(|a, _| a.set_decoder(codec::installed(&decoder_dir())));
+    app.on_look_for_decoder(move || look("".into()));
+    let remove = with(|a, _| {
+        if let Err(e) = codec::remove(&decoder_dir()) {
+            toast(a, &e);
+        }
+        a.set_decoder(codec::installed(&decoder_dir()));
+    });
+    app.on_remove_decoder(move || remove("".into()));
     let w = app.as_weak();
     app.on_send_to(move |id| {
         let paths = M.with_borrow_mut(|m| std::mem::take(&mut m.send));
@@ -363,4 +375,24 @@ fn wire(app: &App) {
             }
         });
     });
+}
+
+/// What NOTICE says about the decoder, with all of Cisco's text.
+fn licence() -> String {
+    let all = include_str!("../../../NOTICE").replace('\r', "");
+    all.split_once("Software that Pairova can download").map(|(_, t)| t.trim().to_string()).unwrap_or(all)
+}
+
+#[cfg(test)]
+mod tests {
+    /// Cisco's conditions, among them that all of its text can be read here.
+    #[test]
+    fn the_licence_is_complete() {
+        let t = super::licence();
+        assert!(t.starts_with("To show a phone's screen"));
+        for part in ["BSD License", "LICENSED UNDER THE AVC PATENT PORTFOLIO LICENSE", "1. The Cisco-provided", "2. The end user", "3. Third party", "4.  Any third-party", pairova_video::codec::CREDIT] {
+            assert!(t.contains(part), "{part}");
+        }
+        assert!(t.ends_with("v1.0"));
+    }
 }

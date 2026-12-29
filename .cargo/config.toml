@@ -1,8 +1,3 @@
 [target.'cfg(all(windows, target_env = "msvc"))']
 # No Visual C++ runtime to install first.
 rustflags = ["-C", "target-feature=+crt-static"]
-
-# The video decoder is C++. crates/desktop/build.rs builds that library in, so don't ask for it here too.
-[env]
-CXXSTDLIB_x86_64_unknown_linux_gnu = ""
-CXXSTDLIB_aarch64_unknown_linux_gnu = ""

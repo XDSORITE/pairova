@@ -1,6 +1,9 @@
 //! Turns a phone's H.264 into pixels for the window. Everything that comes in here was made by another
 //! device, so nothing it claims is used before it has been checked.
 
+pub mod codec;
+
+use codec::Codec;
 use openh264::{decoder, formats::YUVSource};
 
 /// Longer sides than any phone sends.
@@ -31,8 +34,8 @@ pub struct Decoder {
 pub struct Broken;
 
 impl Decoder {
-    pub fn new() -> Result<Self, String> {
-        let inner = decoder::Decoder::new().map_err(|e| e.to_string())?;
+    pub fn new(codec: Codec) -> Result<Self, String> {
+        let inner = decoder::Decoder::with_api_config(codec.0, decoder::DecoderConfig::new()).map_err(|e| e.to_string())?;
         Ok(Self { inner, colors: Colors { hd: false, full: false } })
     }
 

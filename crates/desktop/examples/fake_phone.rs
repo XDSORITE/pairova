@@ -3,6 +3,8 @@
 //!
 //! PAIROVA_CONFIG=/tmp/a PAIROVA_PORT=47300 pairova daemon
 //! cargo run -p pairova --example fake_phone -- /tmp/b 47300 [asking|off|deny|view]
+//!
+//! It downloads Cisco's library into its own folder, for making the video.
 
 use openh264::{
     encoder::{BitRate, Encoder, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, UsageType, VuiConfig},
@@ -10,8 +12,10 @@ use openh264::{
     OpenH264API,
 };
 use pairova_core::{Command, Config, Event, Kind, Settings};
+use pairova_video::codec;
 use serde_json::json;
 use std::{
+    path::Path,
     sync::mpsc::{channel, RecvTimeoutError},
     time::{Duration, Instant},
 };
@@ -60,7 +64,7 @@ impl Phone {
     }
 }
 
-fn encoder() -> Encoder {
+fn encoder(dir: &Path) -> Encoder {
     let c = EncoderConfig::new()
         .bitrate(BitRate::from_bps(8_000_000))
         .max_frame_rate(FrameRate::from_hz(60.0))
@@ -68,15 +72,19 @@ fn encoder() -> Encoder {
         .intra_frame_period(IntraFramePeriod::from_num_frames(0))
         .skip_frames(false)
         .vui(VuiConfig::bt709());
-    Encoder::with_api_config(OpenH264API::from_source(), c).expect("an encoder")
+    Encoder::with_api_config(OpenH264API::from_blob_path(codec::path(dir)).expect("the library loads"), c).expect("an encoder")
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [dir, port, mode @ ..] = &args[..] else { panic!("give a folder and the other copy's port") };
     let mode = mode.first().map_or("", String::as_str);
+    let lib = Path::new(dir).join("decoder");
+    if !codec::installed(&lib) {
+        codec::install(&lib, |_| ()).expect("the library downloads");
+    }
     let (tx, rx) = channel();
-    let cfg = Config { dir: dir.into(), downloads: std::path::Path::new(dir).join("in"), name: "Ada's phone".into(), kind: Kind::Android, port: 0 };
+    let cfg = Config { dir: dir.into(), downloads: Path::new(dir).join("in"), name: "Ada's phone".into(), kind: Kind::Android, port: 0 };
     let core = pairova_core::start(cfg, move |e| drop(tx.send(e))).expect("the core starts");
     core.send(Command::Settings { settings: Settings { clipboard: false, screen: true, download_dir: dir.clone(), ..Default::default() } });
     core.send(Command::Connect { addr: format!("127.0.0.1:{port}") });
@@ -111,7 +119,7 @@ fn main() {
                         }
                         core.screen_open(&id);
                         say(&id, json!({"k": "screen", "op": "started", "touch": mode != "view"}));
-                        (enc, fresh, counts, next) = (Some(encoder()), true, [0; 4], Instant::now());
+                        (enc, fresh, counts, next) = (Some(encoder(&lib)), true, [0; 4], Instant::now());
                     }
                     "stop" => {
                         core.screen_close();
@@ -126,7 +134,7 @@ fn main() {
                     "scroll" => phone.page -= body["dy"].as_f64().unwrap_or(0.0),
                     "key" if body["key"] == "recents" => {
                         (phone.w, phone.h) = (phone.h, phone.w);
-                        enc = Some(encoder());
+                        enc = Some(encoder(&lib));
                         fresh = true;
                     }
                     _ => {}

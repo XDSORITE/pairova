@@ -18,7 +18,7 @@ tokio = { version = "1.55.1", default-features = false, features = ["rt", "net",
 
 [dev-dependencies]
 # Makes the video of examples/fake_phone.rs.
-openh264 = "0.9.10"
+openh264 = { version = "0.9.10", default-features = false, features = ["libloading"] }
 
 [build-dependencies]
 slint-build = "1.19.1"

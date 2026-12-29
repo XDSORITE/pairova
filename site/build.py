@@ -23,7 +23,7 @@ FILES = {
     "rpm-x86_64": f"pairova-{V}-linux-x86_64.rpm", "rpm-aarch64": f"pairova-{V}-linux-aarch64.rpm",
     "arch-x86_64": f"pairova-{V}-linux-x86_64.pkg.tar.zst",
     "tar-x86_64": f"pairova-{V}-linux-x86_64.tar.gz", "tar-aarch64": f"pairova-{V}-linux-aarch64.tar.gz",
-    "android": f"pairova-{V}-android.apk", "chrome": f"pairova-{V}-extension-chrome.zip", "firefox": f"pairova-{V}-extension-firefox.zip",
+    "android": f"pairova-{V}-android.apk",
 }
 FAQ = json.load(open(f"{HERE}/pages/faq.json", encoding="utf-8"))
 LIGHT = open(f"{HERE}/pages/light.txt", encoding="utf-8").read().strip()
@@ -48,7 +48,7 @@ def graph(name, title, desc):
              "downloadUrl": URL + "#download", "releaseNotes": VARS["release"], "license": "https://www.gnu.org/licenses/gpl-3.0.html",
              "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
              "author": {"@type": "Person", "name": "XDSORITE", "url": "https://github.com/XDSORITE"}, "sameAs": [REPO],
-             "featureList": ["File and folder transfer", "Clipboard sync", "Phone notifications", "Media control", "Remote touchpad and keyboard", "Find my phone", "Browser extension"]},
+             "featureList": ["File and folder transfer", "Clipboard sync", "Phone notifications", "Media control", "Remote touchpad and keyboard", "Find my phone"]},
             {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in FAQ]},
         ]
     return [
@@ -107,7 +107,6 @@ def page(name):
     <a href="send-files-android-to-linux.html">Android to Linux</a>
     <a href="share-files-windows-linux.html">Windows and Linux</a>
     <a href="kde-connect-alternative.html">Pairova and KDE Connect</a>
-    <a href="browser-extension.html">Browser extension</a>
     <a href="privacy.html">Privacy</a>
     <a href="{REPO}/issues">Report a problem</a>
   </nav>

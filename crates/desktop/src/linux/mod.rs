@@ -18,7 +18,7 @@ use std::{
 };
 use zbus::{Connection, MatchRule, MessageStream, Variant};
 
-pub use menus::{menus, register_browsers, setup, unregister_browsers, unsetup};
+pub use menus::{forget_browsers, menus, setup, unsetup};
 
 pub const KIND: Kind = Kind::Linux;
 

@@ -1,6 +1,6 @@
 //! The background service: owns the core and connects it to the desktop.
 
-use crate::{human, ipc, native_host, sys};
+use crate::{human, ipc, sys};
 use pairova_core::{Command, Config, Event, Handle, Settings, PORT};
 use serde_json::{json, Value};
 use std::{
@@ -93,7 +93,7 @@ async fn main() -> Result<(), String> {
     let core = pairova_core::start(cfg, move |e| drop(t.send(Op::Core(e)))).map_err(|e| format!("can't start: {e}"))?;
     let hub = Hub(Arc::new(tx));
     let sys = sys::Sys::start(hub).await;
-    native_host::register();
+    sys::forget_browsers();
 
     let mut d = Daemon {
         core,

@@ -10,7 +10,6 @@ Microsoft signs Store apps itself, so this version installs without the "unknown
 | --- | --- | --- |
 | Right-click menu | Registry entries | `crates/explorer`, declared in the package |
 | "Send to" menu | Yes | No. Use the right-click menu |
-| Browser extension | Yes | No. Browsers can't see what a Store app writes to the registry |
 | Start at sign-in | Registry | Declared in the package. Switch it off in Task Manager > Startup apps |
 | Firewall | Local network only | Port 47110 only. A package can't limit a rule to the local network |
 | Settings | `%LOCALAPPDATA%\Pairova` | `%LOCALAPPDATA%\Packages\<name>\LocalState`, removed on uninstall |
@@ -68,7 +67,7 @@ The two versions keep separate settings. Use one of them, not both.
 >
 > Pairova runs in the background so your devices can reach this PC, and it starts when you sign in. You can switch that off in Task Manager under Startup apps. Its icon sits next to the clock.
 >
-> You need Pairova on the other device too. It is available for Windows, Linux and Android. This version does not include the browser extension.
+> You need Pairova on the other device too. It is available for Windows, Linux and Android.
 >
 > Pairova is free software under the GNU General Public License, version 3. The source code is on GitHub.
 

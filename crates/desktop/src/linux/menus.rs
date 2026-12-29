@@ -1,6 +1,6 @@
-//! "Send with Pairova" in Dolphin, Nautilus, Nemo, Caja and Thunar, plus browser registration.
+//! "Send with Pairova" in Dolphin, Nautilus, Nemo, Caja and Thunar.
 
-use crate::{config_dir, daemon::Dev, home, ids};
+use crate::{config_dir, daemon::Dev, home};
 use std::{fs, path::PathBuf};
 
 const MARK: &str = "pairova";
@@ -139,31 +139,14 @@ pub fn unsetup() {
     let _ = fs::remove_file(data.join("icons/hicolor/scalable/apps/pairova.svg"));
 }
 
-/// Browser profile folders that may hold native host manifests, and whether they are Firefox-like.
-fn browser_dirs() -> Vec<(PathBuf, PathBuf, bool)> {
+/// 0.1.0 registered itself with browsers for an extension that no longer exists.
+pub fn forget_browsers() {
     let c = home().join(".config");
-    let mut v: Vec<(PathBuf, PathBuf, bool)> = ["google-chrome", "google-chrome-beta", "chromium", "microsoft-edge", "microsoft-edge-beta", "BraveSoftware/Brave-Browser", "vivaldi", "opera"]
-        .iter()
-        .map(|b| (c.join(b), c.join(b).join("NativeMessagingHosts"), false))
-        .collect();
-    for d in [".mozilla", ".librewolf", ".zen", ".waterfox"] {
-        v.push((home().join(d), home().join(d).join("native-messaging-hosts"), true));
-    }
-    v.push((home().join("snap/firefox"), home().join(".mozilla/native-messaging-hosts"), true));
-    v
-}
-
-pub fn register_browsers(chrome: &str, firefox: &str) {
-    for (base, dir, fx) in browser_dirs() {
-        if base.is_dir() {
-            put(dir.join(format!("{}.json", ids::HOST)), if fx { firefox } else { chrome }.into(), false);
-        }
-    }
-}
-
-pub fn unregister_browsers() {
-    for (_, dir, _) in browser_dirs() {
-        let _ = fs::remove_file(dir.join(format!("{}.json", ids::HOST)));
+    let chrome = ["google-chrome", "google-chrome-beta", "chromium", "microsoft-edge", "microsoft-edge-beta", "BraveSoftware/Brave-Browser", "vivaldi", "opera"];
+    let firefox = [".mozilla", ".librewolf", ".zen", ".waterfox"];
+    let dirs = chrome.iter().map(|b| c.join(b).join("NativeMessagingHosts")).chain(firefox.iter().map(|b| home().join(b).join("native-messaging-hosts")));
+    for d in dirs {
+        let _ = fs::remove_file(d.join("io.github.xdsorite.pairova.json"));
     }
 }
 

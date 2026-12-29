@@ -1,7 +1,7 @@
-//! Explorer's right-click menu, "Send to", start with Windows, and browser registration.
+//! Explorer's right-click menu, "Send to" and start with Windows.
 
 use super::{store, AUMID};
-use crate::{config_dir, daemon::Dev, ids};
+use crate::{config_dir, daemon::Dev};
 use std::{fs, path::PathBuf};
 use windows::{
     core::{Interface, HSTRING, PCWSTR},
@@ -15,7 +15,6 @@ use windows::{
 };
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const BROWSERS: [&str; 5] = [r"Google\Chrome", "Chromium", r"Microsoft\Edge", r"BraveSoftware\Brave-Browser", "Vivaldi"];
 
 /// Everything goes under HKEY_CURRENT_USER, so no administrator rights are needed.
 fn set(key: &str, name: &str, value: &str) {
@@ -119,22 +118,15 @@ pub fn unsetup() {
     delete(&format!(r"Software\Classes\AppUserModelId\{AUMID}"));
 }
 
-pub fn register_browsers(chrome: &str, firefox: &str) {
+/// 0.1.0 registered itself with browsers for an extension that no longer exists.
+pub fn forget_browsers() {
     if store::family().is_some() {
-        return; // browsers can't see what a Store app writes to the registry
+        return;
     }
-    let dir = config_dir();
-    let (c, f) = (dir.join("chrome-host.json"), dir.join("firefox-host.json"));
-    let _ = fs::write(&c, chrome);
-    let _ = fs::write(&f, firefox);
-    for b in BROWSERS {
-        set(&format!(r"Software\{b}\NativeMessagingHosts\{}", ids::HOST), "", &c.to_string_lossy());
+    for b in [r"Google\Chrome", "Chromium", r"Microsoft\Edge", r"BraveSoftware\Brave-Browser", "Vivaldi", "Mozilla"] {
+        delete(&format!(r"Software\{b}\NativeMessagingHosts\io.github.xdsorite.pairova"));
     }
-    set(&format!(r"Software\Mozilla\NativeMessagingHosts\{}", ids::HOST), "", &f.to_string_lossy());
-}
-
-pub fn unregister_browsers() {
-    for b in BROWSERS.iter().chain(&["Mozilla"]) {
-        delete(&format!(r"Software\{b}\NativeMessagingHosts\{}", ids::HOST));
+    for f in ["chrome-host.json", "firefox-host.json"] {
+        let _ = fs::remove_file(config_dir().join(f));
     }
 }

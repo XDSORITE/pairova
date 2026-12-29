@@ -2,9 +2,7 @@
 
 mod daemon;
 mod gui;
-mod ids;
 mod ipc;
-mod native_host;
 
 #[cfg(target_os = "linux")]
 #[path = "linux/mod.rs"]
@@ -25,7 +23,7 @@ Pairova shares files, clipboard and more between your devices.
   pairova clip [--to ID]          Send the clipboard
   pairova pair ADDRESS            Pair with a device by IP address
   pairova daemon                  Run the background service
-  pairova setup                   Add file manager menus and browser support
+  pairova setup                   Add file manager menus
   pairova remove                  Undo `setup`
   pairova quit                    Stop the background service
 
@@ -66,9 +64,6 @@ fn main() {
     let r = match cmd.as_str() {
         "gui" => gui::run(args),
         "daemon" => daemon::run(),
-        "native-host" => native_host::run(),
-        // Browsers start native hosts with their own arguments: the manifest path or extension origin.
-        a if a.starts_with("chrome-extension://") || a.ends_with(&format!("{}.json", ids::HOST)) => native_host::run(),
         _ => {
             sys::attach_console();
             cli(&cmd, args)
@@ -147,7 +142,6 @@ fn cli(cmd: &str, mut args: Vec<String>) -> Result<(), String> {
         }
         "setup" => {
             sys::setup();
-            native_host::register();
             let c = connect_and_state()?.0;
             c.send(json!({"do": "menus"}));
             println!("Done. File managers may need a restart to show the new menu.");
@@ -156,7 +150,6 @@ fn cli(cmd: &str, mut args: Vec<String>) -> Result<(), String> {
         "remove" => {
             sys::menus(&[]);
             sys::unsetup();
-            native_host::unregister();
             Ok(())
         }
         "help" | "--help" | "-h" => {

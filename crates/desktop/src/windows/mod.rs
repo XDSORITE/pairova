@@ -29,7 +29,7 @@ use windows::{
     },
 };
 
-pub use menus::{menus, register_browsers, setup, unregister_browsers, unsetup};
+pub use menus::{forget_browsers, menus, setup, unsetup};
 
 pub const KIND: Kind = Kind::Windows;
 pub const AUMID: &str = "XDSORITE.Pairova";

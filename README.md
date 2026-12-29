@@ -24,8 +24,6 @@ This is version 0.1.0, a pre-release. The main features work, and some still nee
 | Arch, Manjaro | [.pkg.tar.zst](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-x86_64.pkg.tar.zst) |
 | Other Linux (glibc 2.35 or newer) | [.tar.gz](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-x86_64.tar.gz) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-aarch64.tar.gz)) |
 | Android 8 and newer | [.apk](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-android.apk) |
-| Chrome, Edge | [Extension](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-extension-chrome.zip), [how to add it](https://xdsorite.github.io/pairova/browser-extension.html) |
-| Firefox | [Extension](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-extension-firefox.zip), [how to add it](https://xdsorite.github.io/pairova/browser-extension.html) |
 
 The Windows files are not signed yet, so Windows may warn about an unknown publisher. Choose **More info**, then **Run anyway**. You can check any file against `SHA256SUMS` in the release, or with `gh attestation verify FILE --repo XDSORITE/pairova`.
 
@@ -45,7 +43,6 @@ On Android, the first screen explains each permission before asking for it. Allo
 - **Phone notifications.** Read them on your computer. Dismiss one and it goes away on both.
 - **Remote control.** Pause music or change the volume on another device, or use your phone as a touchpad and keyboard. The touchpad stays off until you allow it on the computer.
 - **Lost phone.** Make it ring from your computer and check its battery.
-- **Browser extension.** Send pages, links, pictures and selected text.
 
 The background service uses little memory because the window is a separate program that closes completely. In a test on Linux the service took 12 MB of memory with one device connected and used no measurable CPU while idle. The window takes another 24 MB while it is open. On an Android emulator the app took 31 MB and also used no measurable CPU during a minute with the screen off.
 
@@ -55,7 +52,7 @@ The background service uses little memory because the window is a separate progr
 pairova devices                 # paired devices and whether they are connected
 pairova send photo.jpg Trip/    # send files and folders
 pairova clip                    # send the clipboard
-pairova setup                   # add menus and browser support (packages do this for you)
+pairova setup                   # add file manager menus (packages do this for you)
 ```
 
 ## If devices don't see each other
@@ -76,11 +73,10 @@ Every build goes through these checks:
 | Windows x64 and ARM | Installing, pairing, clipboard, Explorer menu, sending a folder, the window, remote pointer and uninstalling |
 | Fedora, openSUSE, Arch, Debian, Ubuntu | Installing the package, starting the service and uninstalling |
 | Android 16 (emulator) | Permissions screen, pairing, files both ways, clipboard both ways, notifications, ringing, staying connected with the screen off, and reconnecting after losing Wi-Fi |
-| Browser extension | Mozilla's add-on checks |
 
-By hand, Pairova has also sent files between Linux and Windows both ways, and the full desktop app and the extension have been tried on Linux with KDE and Chromium.
+By hand, Pairova has also sent files between Linux and Windows both ways, and the full desktop app has been tried on Linux with KDE.
 
-**Not tested yet:** any physical phone (Android has only run on an emulator so far), Wi-Fi Direct, battery life over a whole day, and the extension inside Firefox. If you try any of these, [tell us how it went](https://github.com/XDSORITE/pairova/issues).
+**Not tested yet:** any physical phone (Android has only run on an emulator so far), Wi-Fi Direct, and battery life over a whole day. If you try any of these, [tell us how it went](https://github.com/XDSORITE/pairova/issues).
 
 ## How it works
 
@@ -93,7 +89,6 @@ The shared core and the desktop app are written in Rust, the Android app in Kotl
 | `crates/core` | Discovery, pairing, encryption and transfers |
 | `crates/desktop` | Windows and Linux app |
 | `crates/android`, `android` | Android app |
-| `extension` | Browser extension |
 | `packaging`, `site` | Installers and website |
 
 ### Build it
@@ -104,8 +99,6 @@ cargo build --release -p pairova        # target/release/pairova
 
 android/build-native.sh                 # needs cargo-ndk and the Android NDK
 cd android && ./gradlew assembleRelease
-
-extension/build.sh
 ```
 
 ## Licence

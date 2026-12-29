@@ -145,15 +145,3 @@ jobs:
     permissions: { contents: read, actions: read }
     uses: ./.github/workflows/phone.yml
     with: { run: "${{ github.run_id }}" }
-
-  extension:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          extension/build.sh
-          npx --yes web-ext lint -s dist/pairova-extension-firefox.zip
-          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          for b in chrome firefox; do mv dist/pairova-extension-$b.zip "dist/pairova-$VERSION-extension-$b.zip"; done
-      - uses: actions/upload-artifact@v7
-        with: { name: extension, path: dist/* }

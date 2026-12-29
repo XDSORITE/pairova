@@ -22,6 +22,19 @@ if (Get-NetFirewallRule -DisplayName "pairova.exe" -ErrorAction SilentlyContinue
 python packaging/windows/try.py $exe $b $out.FullName
 if ($LASTEXITCODE) { throw "the two copies could not talk to each other" }
 
+# Everything here runs as administrator. The same person without those rights has to reach it too.
+$plain = "$env:RUNNER_TEMP\plain"
+New-Item -ItemType Directory -Force $plain | Out-Null
+"@echo off`r`nwhoami /groups > `"$plain\groups.txt`"`r`n`"$exe`" devices > `"$plain\devices.txt`" 2>&1`r`necho %errorlevel% > `"$plain\code.txt`"" | Set-Content -Encoding ascii "$plain\run.cmd"
+$machine = if ($Arch -eq "arm64") { "/machine:arm64" } else { "/machine:amd64" }
+runas $machine /trustlevel:0x20000 "$plain\run.cmd"
+for ($i = 0; $i -lt 40 -and -not (Test-Path "$plain\code.txt"); $i++) { Start-Sleep -Milliseconds 500 }
+if (-not (Test-Path "$plain\code.txt")) { throw "could not run without administrator rights" }
+Get-Content "$plain\groups.txt" | Select-String "Administrators|Mandatory"
+Get-Content "$plain\devices.txt", "$plain\code.txt"
+if (-not (Select-String -Quiet "Test Phone" "$plain\devices.txt")) { throw "a copy without administrator rights could not connect" }
+"PASS reached without administrator rights"
+
 & $exe quit | Out-Null
 $env:PAIROVA_CONFIG = $b; & $exe quit | Out-Null; Remove-Item Env:PAIROVA_CONFIG
 Start-Sleep 2

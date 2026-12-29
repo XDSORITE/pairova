@@ -29,6 +29,42 @@ fn path() -> String {
     format!(r"\\.\pipe\pairova-{session}-{user}{extra}")
 }
 
+#[cfg(windows)]
+fn not_ours() -> io::Error {
+    let text = "Another account on this computer is using Pairova's name, so nothing was sent. Restart the computer and try again.";
+    io::Error::new(io::ErrorKind::PermissionDenied, text)
+}
+
+/// Open the pipe, but only if it is our own. Whoever made it can't act in our name either.
+#[cfg(windows)]
+pub fn open_pipe(path: &str) -> io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SECURITY_IDENTIFICATION: u32 = 0x1_0000;
+    const PIPE_BUSY: i32 = 231;
+    let mut tries = 0;
+    loop {
+        match std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(path) {
+            Ok(f) if crate::sys::pipe::is_ours(&f)? => return Ok(f),
+            Ok(_) => return Err(not_ours()),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Err(not_ours()),
+            // Between two clients the pipe is busy for a moment.
+            Err(e) if e.raw_os_error() == Some(PIPE_BUSY) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn make_pipe(path: &str, first: bool) -> io::Result<tokio::net::windows::named_pipe::NamedPipeServer> {
+    let mut o = tokio::net::windows::named_pipe::ServerOptions::new();
+    o.first_pipe_instance(first).reject_remote_clients(true);
+    // SAFETY: `private` passes attributes that are valid for the call.
+    crate::sys::pipe::private(|a| unsafe { o.create_with_security_attributes_raw(path, a) })
+}
+
 /// What goes out on a connection.
 pub enum Out {
     Line(String),
@@ -74,16 +110,25 @@ pub async fn serve(tx: impl Fn(FromClient) + Clone + Send + Sync + 'static) -> i
     }
     #[cfg(windows)]
     {
-        use tokio::net::windows::named_pipe::ServerOptions;
         let p = path();
-        let mut next = ServerOptions::new().first_pipe_instance(true).reject_remote_clients(true).create(&p).map_err(|_| io::Error::from(io::ErrorKind::AddrInUse))?;
+        let mut next = match make_pipe(&p, true) {
+            Ok(s) => s,
+            // The name is taken. By another copy of ours, or by someone else?
+            Err(e) => {
+                return Err(match open_pipe(&p) {
+                    Ok(_) => io::ErrorKind::AddrInUse.into(),
+                    Err(o) if o.kind() == io::ErrorKind::NotFound => e,
+                    Err(o) => o,
+                })
+            }
+        };
         tokio::spawn(async move {
             loop {
                 if next.connect().await.is_err() {
                     tokio::time::sleep(Duration::from_millis(200)).await;
                     continue;
                 }
-                let Ok(fresh) = ServerOptions::new().reject_remote_clients(true).create(&p) else { return };
+                let Ok(fresh) = make_pipe(&p, false) else { return };
                 n += 1;
                 tokio::spawn(client(n, std::mem::replace(&mut next, fresh), tx.clone()));
             }
@@ -149,7 +194,7 @@ pub fn running() -> bool {
     return std::os::unix::net::UnixStream::connect(path()).is_ok();
     // Any error but "not found" means that the pipe exists and is busy.
     #[cfg(windows)]
-    return !matches!(std::fs::OpenOptions::new().read(true).write(true).open(path()), Err(e) if e.kind() == io::ErrorKind::NotFound);
+    return !matches!(open_pipe(&path()), Err(e) if e.kind() == io::ErrorKind::NotFound);
 }
 
 /// A connection to the daemon. Dropping it sends what is queued and disconnects.
@@ -172,8 +217,18 @@ impl Client {
                     let s = tokio::net::UnixStream::connect(path()).await;
                     #[cfg(windows)]
                     let s = tokio::net::windows::named_pipe::ClientOptions::new().open(path());
+                    // Look at who is there before saying anything.
+                    #[cfg(windows)]
+                    let s = match s {
+                        Ok(s) if crate::sys::pipe::is_ours(&s).unwrap_or(false) => Ok(s),
+                        Err(e) if e.kind() != io::ErrorKind::PermissionDenied => Err(e),
+                        _ => {
+                            let _ = ready_tx.send(Err(not_ours()));
+                            return;
+                        }
+                    };
                     if let Ok(s) = s {
-                        let _ = ready_tx.send(true);
+                        let _ = ready_tx.send(Ok(()));
                         pump(s, rx, |v| on(Some(v))).await;
                         on(None);
                         return;
@@ -184,12 +239,10 @@ impl Client {
                     }
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
-                let _ = ready_tx.send(false);
+                let _ = ready_tx.send(Err(io::Error::other("Pairova's background service did not start")));
             });
         });
-        if ready_rx.recv() != Ok(true) {
-            return Err(io::Error::other("Pairova's background service did not start"));
-        }
+        ready_rx.recv().map_err(io::Error::other)??;
         Ok(Self { tx: Some(tx), worker: Some(worker) })
     }
 
@@ -215,14 +268,7 @@ pub fn screen(id: &str) -> io::Result<impl io::Read> {
     #[cfg(unix)]
     let mut s = std::os::unix::net::UnixStream::connect(path())?;
     #[cfg(windows)]
-    let mut s = {
-        let open = || std::fs::OpenOptions::new().read(true).write(true).open(path());
-        // Between two clients the pipe is busy for a moment.
-        (0..20).find_map(|_| open().ok().or_else(|| {
-            std::thread::sleep(Duration::from_millis(50));
-            None
-        })).map_or_else(open, Ok)?
-    };
+    let mut s = open_pipe(&path())?;
     s.write_all(format!("{}\n", json!({"do": "screen", "id": id})).as_bytes())?;
     Ok(s)
 }

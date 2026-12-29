@@ -2,6 +2,7 @@
 
 mod media;
 mod menus;
+pub mod pipe;
 mod shell;
 pub mod store;
 mod toast;
@@ -24,7 +25,7 @@ use windows::{
         },
         UI::{
             Shell::{FOLDERID_Downloads, SHGetKnownFolderPath, ShellExecuteW, KF_FLAG_DEFAULT},
-            WindowsAndMessaging::SW_SHOWNORMAL,
+            WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK, SW_SHOWNORMAL},
         },
     },
 };
@@ -35,6 +36,12 @@ pub const KIND: Kind = Kind::Windows;
 pub const AUMID: &str = "XDSORITE.Pairova";
 
 /// Print to the terminal we were started from. Windows gives GUI programs no console.
+/// Show an error from a program that has no window yet.
+pub fn alert(text: &str) {
+    // SAFETY: both strings live until the box is closed.
+    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Pairova"), MB_OK | MB_ICONWARNING) };
+}
+
 pub fn attach_console() {
     // SAFETY: plain console calls with valid constants.
     unsafe {

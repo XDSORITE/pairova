@@ -389,13 +389,19 @@ fn watch(app: &Viewer, touch: bool) {
     };
     let (f, w2) = (feed.clone(), w.clone());
     std::thread::spawn(move || {
-        let _ = ipc::screen(&id).and_then(|s| f.read(s));
+        let why = match ipc::screen(&id) {
+            Ok(s) => {
+                let _ = f.read(s);
+                "The connection to the phone was closed.".to_string()
+            }
+            Err(e) => e.to_string(),
+        };
         f.end();
         let _ = w2.upgrade_in_event_loop(move |app| {
             if with(|v| v.round) == Some(round) {
                 match app.get_live() {
                     true => end(&app, "Ended", "", true),
-                    false => end(&app, "Couldn't get the picture", "The connection to the phone was closed.", true),
+                    false => end(&app, "Couldn't get the picture", &why, true),
                 }
             }
         });

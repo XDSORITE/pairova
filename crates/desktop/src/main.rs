@@ -74,6 +74,11 @@ fn main() {
     };
     if let Err(e) = r {
         eprintln!("pairova: {e}");
+        // These start without a console, so nobody would see that.
+        #[cfg(windows)]
+        if matches!(cmd.as_str(), "gui" | "daemon" | "screen" | "send") {
+            sys::alert(&e);
+        }
         std::process::exit(1);
     }
 }

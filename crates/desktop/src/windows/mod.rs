@@ -3,6 +3,7 @@
 mod media;
 mod menus;
 mod shell;
+pub mod store;
 mod toast;
 mod wifi;
 
@@ -110,7 +111,11 @@ pub struct Sys {
 
 impl Sys {
     pub async fn start(hub: Hub) -> Self {
-        menus::register_app();
+        if store::family().is_some() {
+            store::restart_after_update();
+        } else {
+            menus::register_app();
+        }
         Sys {
             shell: Arc::new(shell::Shell::start(hub.clone())),
             toasts: Arc::new(toast::Toasts::new(hub.clone())),

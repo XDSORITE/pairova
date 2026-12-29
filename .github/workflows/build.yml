@@ -74,7 +74,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --exclude pairova-android
       - name: Build
-        run: cargo build --release -p pairova
+        run: cargo build --release -p pairova -p pairova-explorer
       - name: Package
         shell: pwsh
         run: |
@@ -91,6 +91,16 @@ jobs:
         timeout-minutes: 6
         shell: pwsh
         run: packaging/windows/try.ps1 "${{ matrix.arch }}"
+      - name: Package for the Microsoft Store
+        shell: pwsh
+        run: packaging/windows/store/pack.ps1 "${{ matrix.arch }}" "${{ vars.STORE_NAME }}" "${{ vars.STORE_PUBLISHER }}" "${{ vars.STORE_PUBLISHER_NAME }}"
+      # The name starts with a "t" so that a release leaves it out: nobody can install it unsigned.
+      - uses: actions/upload-artifact@v7
+        with: { name: "to-store-${{ matrix.arch }}", path: "dist/store-*.msix" }
+      - name: Install the Store package and try it
+        timeout-minutes: 6
+        shell: pwsh
+        run: packaging/windows/store/try.ps1
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "try-windows-${{ matrix.arch }}", path: try/* }

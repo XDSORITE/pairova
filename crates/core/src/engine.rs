@@ -301,13 +301,19 @@ impl Core {
 
     fn refresh(&self, udp: &UdpSocket) {
         discovery::join(udp);
-        let addrs = net::local_addrs();
         let mut st = self.st();
         st.burst = 4;
         st.tried.clear();
         st.seen.retain(|_, s| s.at.elapsed() < Duration::from_secs(30));
-        for p in st.peers.values() {
-            let _ = p.tx.send(Wire::Addrs { port: self.port, addrs: addrs.clone() });
+        drop(st);
+        self.tell_about_us();
+    }
+
+    /// Give connected devices our current name and addresses.
+    fn tell_about_us(&self) {
+        let (addrs, name) = (net::local_addrs(), self.store().name().to_string());
+        for p in self.st().peers.values() {
+            let _ = p.tx.send(Wire::Addrs { port: self.port, addrs: addrs.clone(), name: name.clone() });
         }
     }
 
@@ -633,12 +639,19 @@ impl Core {
                 self.emit(Event::PairDone { id: id.into(), name, ok: false });
                 self.changed();
             }
-            Wire::Addrs { port, addrs } => {
+            Wire::Addrs { port, addrs, name: new } => {
+                let renamed = !new.is_empty() && clean_name(&new) != name;
                 if let Some(p) = self.st().peers.get_mut(id) {
                     p.port = port;
                     p.addrs = addrs;
+                    if renamed {
+                        p.name = clean_name(&new);
+                    }
                 }
                 self.remember(id);
+                if renamed {
+                    self.changed();
+                }
             }
             Wire::Clip { text } => {
                 if self.store().settings().clipboard {
@@ -896,6 +909,7 @@ impl Core {
             }
             Command::Rename { name } => {
                 self.store().set_name(&name);
+                self.tell_about_us();
                 self.changed();
             }
             Command::TestPort { id, port } => {

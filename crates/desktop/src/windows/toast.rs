@@ -1,6 +1,6 @@
 //! Windows notifications.
 
-use super::AUMID;
+use super::{store, AUMID};
 use crate::daemon::{Act, Hub};
 use std::{collections::HashMap, sync::Mutex};
 use windows::{
@@ -24,7 +24,11 @@ fn esc(s: &str) -> String {
 
 impl Toasts {
     pub fn new(hub: Hub) -> Self {
-        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID)).ok();
+        let notifier = match store::family() {
+            Some(_) => ToastNotificationManager::CreateToastNotifier(),
+            None => ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID)),
+        }
+        .ok();
         Self { hub, notifier, live: Default::default() }
     }
 

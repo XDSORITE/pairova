@@ -107,6 +107,13 @@ fn clipboard_goes_both_ways_without_echo() {
 }
 
 #[test]
+fn a_new_name_reaches_connected_devices() {
+    let (a, b) = pair();
+    b.h.send(Command::Rename { name: "Ada's phone".into() });
+    a.wait(|e| matches!(e, Event::State { devices, .. } if devices.iter().any(|d| d.paired && d.name == "Ada's phone")));
+}
+
+#[test]
 fn pressing_pair_twice_changes_nothing() {
     for _ in 0..5 {
         let (a, b) = (Dev::new("Laptop"), Dev::new("Phone"));

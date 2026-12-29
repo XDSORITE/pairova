@@ -37,7 +37,13 @@ pub fn config_dir() -> PathBuf {
         return d.into();
     }
     #[cfg(windows)]
-    return PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Pairova");
+    {
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
+        return match sys::store::family() {
+            Some(f) => local.join("Packages").join(f).join("LocalState"),
+            None => local.join("Pairova"),
+        };
+    }
     #[cfg(not(windows))]
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -52,6 +58,10 @@ pub fn home() -> PathBuf {
 
 fn main() {
     let mut args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    #[cfg(windows)]
+    if args.is_empty() && sys::store::at_sign_in() {
+        args.push("daemon".into());
+    }
     let cmd = if args.is_empty() { String::from("gui") } else { args.remove(0) };
     let r = match cmd.as_str() {
         "gui" => gui::run(args),

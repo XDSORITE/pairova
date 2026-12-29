@@ -146,7 +146,13 @@ pub(crate) enum Wire {
     PairYes,
     PairNo,
     Unpair,
-    Addrs { port: u16, addrs: Vec<String> },
+    /// Sent when something about this device changes. 0.1.0 sends no name.
+    Addrs {
+        port: u16,
+        addrs: Vec<String>,
+        #[serde(default)]
+        name: String,
+    },
     Clip { text: String },
     Offer { xfer: String, label: String, count: u64, bytes: u64 },
     Accept { xfer: String },

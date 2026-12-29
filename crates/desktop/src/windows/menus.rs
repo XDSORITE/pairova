@@ -1,6 +1,6 @@
 //! Explorer's right-click menu, "Send to", start with Windows, and browser registration.
 
-use super::AUMID;
+use super::{store, AUMID};
 use crate::{config_dir, daemon::Dev, ids};
 use std::{fs, path::PathBuf};
 use windows::{
@@ -56,6 +56,9 @@ fn send_to() -> PathBuf {
 }
 
 pub fn menus(devices: &[Dev]) {
+    if store::family().is_some() {
+        return store::menus(devices);
+    }
     let exe = exe();
     for class in ["*", "Directory"] {
         let root = format!(r"Software\Classes\{class}\shell\Pairova");
@@ -104,6 +107,9 @@ fn links(devices: &[Dev], exe: &str) -> windows::core::Result<()> {
 }
 
 pub fn setup() {
+    if store::family().is_some() {
+        return; // declared in the package
+    }
     set(RUN, "Pairova", &format!("\"{}\" daemon", exe()));
 }
 
@@ -114,6 +120,9 @@ pub fn unsetup() {
 }
 
 pub fn register_browsers(chrome: &str, firefox: &str) {
+    if store::family().is_some() {
+        return; // browsers can't see what a Store app writes to the registry
+    }
     let dir = config_dir();
     let (c, f) = (dir.join("chrome-host.json"), dir.join("firefox-host.json"));
     let _ = fs::write(&c, chrome);

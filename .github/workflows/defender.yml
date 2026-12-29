@@ -5,8 +5,7 @@ on:
   push:
     branches: [main]
     paths: [".github/workflows/defender.yml"]
-  release:
-    types: [published]
+  workflow_call: # after each release
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:

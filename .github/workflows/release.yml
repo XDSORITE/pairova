@@ -33,3 +33,8 @@ jobs:
           flags=""
           case "$v" in 0.*|*-*) flags="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" files/* $flags --title "Pairova $v" --notes-file "packaging/notes/$v.md"
+
+  # A release made here doesn't start other workflows by itself.
+  scan:
+    needs: release
+    uses: ./.github/workflows/defender.yml

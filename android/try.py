@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 apk, binary, out = map(os.path.abspath, sys.argv[1:4])
 os.makedirs(out, exist_ok=True)
 PKG = "io.github.xdsorite.pairova"
-PORT = "47222"
+PORT = "47110"  # the usual one, because reconnecting looks for devices there
 
 
 def adb(*a, check=True, raw=False):
@@ -56,6 +56,7 @@ def details():
         sh(f"kill -3 {pid}", check=False)
         time.sleep(3)
         print(sh("cat $(ls -t /data/anr/* | head -1) | grep -A25 '\"main\"'", check=False))
+    print(sh("dumpsys connectivity | grep -iE 'Active default|NetworkAgentInfo|DISCONNECTED|lost' | cut -c1-200 | head -20", check=False))
     print(sh(f"logcat -d -t 1500 | grep -iE '{PKG}|AndroidRuntime|pairova|ANR in' | tail -60", check=False), flush=True)
 
 
@@ -92,8 +93,15 @@ class App:
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(path)
         self.q = queue.Queue()
-        threading.Thread(target=lambda: [self.q.put(json.loads(x)) for x in self.s.makefile()], daemon=True).start()
+        threading.Thread(target=self.read, daemon=True).start()
         self.send(do="subscribe")
+
+    def read(self):
+        for x in self.s.makefile():
+            e = json.loads(x)
+            if e["ev"] in ("connected", "disconnected", "error"):
+                print(f"   {time.strftime('%X')} {e['ev']} {e.get('text', '')}", flush=True)
+            self.q.put(e)
 
     def send(self, **k):
         self.s.sendall((json.dumps(k) + "\n").encode())
@@ -116,7 +124,7 @@ def app(k, op=None):
 
 
 home = tempfile.mkdtemp()
-env = os.environ | {"HOME": home, "PAIROVA_CONFIG": home + "/c", "PAIROVA_PORT": PORT, "DBUS_SESSION_BUS_ADDRESS": "none"}
+env = os.environ | {"HOME": home, "PAIROVA_CONFIG": home + "/c", "PAIROVA_PORT": PORT, "DBUS_SESSION_BUS_ADDRESS": "none", "PAIROVA_DEBUG": "1"}
 for v in ("DISPLAY", "WAYLAND_DISPLAY"):
     env.pop(v, None)
 pc = subprocess.Popen([binary, "daemon"], env=env)
@@ -270,6 +278,13 @@ try:
     assert t["status"] == "done", t
     ok("still reachable with the screen off")
     print(f"MEASURED {(b - a) * 10} ms of CPU in 60 s idle")
+    # Lose Wi-Fi. The phone falls back to its other network and has to find the PC again.
+    while not d.q.empty():
+        d.q.get()
+    sh("svc wifi disable")
+    start = time.time()
+    d.wait("reconnecting", lambda e: e["ev"] == "connected", 60)
+    ok(f"reconnected by itself, {time.time() - start:.0f} s after losing Wi-Fi")
     print("MEASURED", re.search(r"TOTAL PSS:.*", sh(f"dumpsys meminfo {PKG}"))[0])
     crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)
     assert not crash, crash

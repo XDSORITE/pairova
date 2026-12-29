@@ -23,7 +23,7 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream, UdpSocket},
-    sync::{mpsc, oneshot},
+    sync::{mpsc, oneshot, Notify},
     task::{spawn_blocking, AbortHandle},
     time::{sleep, sleep_until, timeout},
 };
@@ -68,7 +68,7 @@ pub fn start(cfg: Config, emit: impl Fn(Event) + Send + Sync + 'static) -> io::R
         (listen(cfg.port)?, discovery::open(cfg.port)?)
     };
     let port = listener.local_addr()?.port();
-    let core = Arc::new(Core { me, tls, kind: cfg.kind, port, emit: Box::new(emit), store: Mutex::new(store), st: Default::default() });
+    let core = Arc::new(Core { me, tls, kind: cfg.kind, port, emit: Box::new(emit), store: Mutex::new(store), st: Default::default(), lost: Notify::new() });
     std::thread::Builder::new().name("pairova-core".into()).spawn(move || {
         rt.block_on(core.run(rx, listener, udp));
         rt.shutdown_background();
@@ -105,6 +105,8 @@ struct Core {
     emit: Emit,
     store: Mutex<Store>,
     st: Mutex<State>,
+    /// Told when a paired device drops off.
+    lost: Notify,
 }
 
 #[derive(Default)]
@@ -275,6 +277,8 @@ impl Core {
                     self.command(c);
                 }
                 Ok((s, from)) = tcp.accept() => { tokio::spawn(self.clone().inbound(s, from)); }
+                // A link just broke. Look for that device now, not at the next slow beacon.
+                _ = self.lost.notified() => next_beacon = next_beacon.min(Instant::now() + Duration::from_millis(500)),
                 Ok((n, from)) = udp.recv_from(&mut buf) => self.beacon(&udp, &buf[..n], from).await,
                 _ = sleep_until(wake.into()) => {
                     let now = Instant::now();
@@ -559,7 +563,12 @@ impl Core {
                 };
                 match msg {
                     Ok(m) => self.on_wire(&id, m),
-                    Err(_) => break,
+                    Err(e) => {
+                        if std::env::var_os("PAIROVA_DEBUG").is_some() {
+                            eprintln!("link to {name} ended: {e}");
+                        }
+                        break;
+                    }
                 }
             }
         };
@@ -570,7 +579,7 @@ impl Core {
             let current = st.peers.get(&id).is_some_and(|p| p.conn == conn);
             if current {
                 st.peers.remove(&id);
-                st.burst = st.burst.max(3);
+                st.burst = 4;
             }
             current
         };
@@ -580,6 +589,7 @@ impl Core {
             }
             if self.is_paired(&id) {
                 self.emit(Event::Disconnected { id, name });
+                self.lost.notify_one();
             }
             self.changed();
         }

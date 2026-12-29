@@ -207,7 +207,7 @@ class MainActivity : Activity() {
             moving.forEach { page.put(transfer(it), 8) }
         }
 
-        Core.info[id to "media"]?.let { m ->
+        Core.info[id to "media"]?.takeIf { it.optJSONArray("players").objects().isNotEmpty() || !it.isNull("volume") }?.let { m ->
             page.put(label("Playing on ${d.optString("name")}", 15f, R.color.soft, true), 24)
             m.optJSONArray("players").objects().take(3).forEach { p ->
                 fun act(a: String) = Core.feature(id, "k" to "media", "op" to "cmd", "player" to p.optString("id"), "act" to a)

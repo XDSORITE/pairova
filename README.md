@@ -69,7 +69,18 @@ pairova setup                   # add menus and browser support (packages do thi
 
 ## What is tested
 
-TESTED_TABLE
+Every build goes through these checks:
+
+| System | Checked |
+| --- | --- |
+| Windows x64 and ARM | Installing, pairing, clipboard, Explorer menu, sending a folder, the window, remote pointer and uninstalling |
+| Fedora, openSUSE, Arch, Debian, Ubuntu | Installing the package, starting the service and uninstalling |
+| Android 16 (emulator) | PHONE_CHECKS |
+| Browser extension | Mozilla's add-on checks |
+
+By hand, Pairova has also sent files between Linux and Windows both ways, and the full desktop app and the extension have been tried on Linux with KDE and Chromium.
+
+**Not tested yet:** any physical phone (Android has only run on an emulator so far), Wi-Fi Direct, battery life over a whole day, and the extension inside Firefox. If you try any of these, [tell us how it went](https://github.com/XDSORITE/pairova/issues).
 
 ## How it works
 

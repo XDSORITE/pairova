@@ -297,7 +297,8 @@ class LinkService : Service() {
             m.createNotificationChannels(listOf(
                 NotificationChannel("link", "Connection", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel("progress", "Transfers in progress", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
-                NotificationChannel("screen", "Screen control", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                // Near the top, where the Stop button is easy to find, but without a sound.
+                NotificationChannel("screen", "Screen control", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null); setShowBadge(false) },
                 NotificationChannel("alerts", "Files, links and pairing", NotificationManager.IMPORTANCE_HIGH),
             ))
         }

@@ -349,9 +349,9 @@ def screen_control(d, phone):
     assert differ(a, b) > 8 and differ(b, screenshot()) < 6, (differ(a, b), differ(b, screenshot()))
     ok("a tap from the PC changes the picture")
     time.sleep(3)
-    n, c = sum(len(p[3]) for p in v.got), ticks()
+    m, n, c = len(v.got), sum(len(p[3]) for p in v.got), ticks()
     time.sleep(10)
-    print(f"MEASURED still screen: {sum(len(p[3]) for p in v.got) - n} bytes and {(ticks() - c) * 10} ms of CPU in 10 s")
+    print(f"MEASURED still screen, apart from Android's own timer: {len(v.got) - m} packets, {sum(len(p[3]) for p in v.got) - n} bytes and {(ticks() - c) * 10} ms of CPU in 10 s")
     keys = sum(p[1] for p in v.got)
     pc("key_frame")
     v.until("no key frame on request", lambda: sum(p[1] for p in v.got) > keys)
@@ -403,6 +403,10 @@ def screen_control(d, phone):
     sh("cmd statusbar expand-notifications")
     time.sleep(1.5)
     shot("16-screen-notification")
+    if not seen("Stop"):
+        nx, ny = middle(find(".* this phone"))
+        sh(f"input swipe {nx} {ny} {nx} {ny + 300} 300")  # opens it
+        time.sleep(1)
     tap("Stop")
     says("ended")
     v.until("the link stays open", lambda: v.over, 5)

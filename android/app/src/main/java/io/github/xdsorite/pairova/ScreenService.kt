@@ -114,7 +114,7 @@ class ScreenService : Service() {
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .addAction(Notification.Action.Builder(null, "Stop", act("stop")).build()).setDeleteIntent(act("again"))
             // Its own group, so Android doesn't fold it and hide the button.
-            .setGroup("screen").setOngoing(true).setCategory(Notification.CATEGORY_SERVICE)
+            .setGroup("screen").setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE)
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
     }

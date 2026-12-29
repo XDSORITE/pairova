@@ -206,7 +206,8 @@ class Capture(
         if (varies) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
         setInteger(MediaFormat.KEY_FRAME_RATE, fps)
         setFloat("max-fps-to-encoder", fps.toFloat()) // has a name in the SDK only since Android 10
-        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
+        // Nothing gets lost on the way, so key frames are only made when someone needs one.
+        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3600)
         // Written into the video, so the computer turns it back into the same colours.
         setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
         setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)

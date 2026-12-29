@@ -813,6 +813,9 @@ def from_notification():
     assert not seen("Continue"), "a window opened over what the person was doing"
     sh("cmd statusbar expand-notifications")
     time.sleep(1.5)
+    if not seen("Laptop wants to control this phone"):
+        sh("input tap 480 125")  # the test tool only reads the window that was touched last
+        time.sleep(1)
     tap("Laptop wants to control this phone")
     approve()
     v = Video(phone)

@@ -58,7 +58,7 @@ jobs:
           tar -C dist -xzf dist/*-linux-x86_64.tar.gz
 
       # Booting takes five minutes, most of it until Android has settled. So that is done once and saved,
-      # without our app. Only for the version that is tested often, because a saved emulator is large.
+      # without our app. No disk size here: given a second time, it would count as a different emulator. Only for the version that is tested often, because a saved emulator is large.
       - uses: actions/cache/restore@v6
         id: saved
         if: matrix.android == '36'
@@ -79,7 +79,6 @@ jobs:
           arch: x86_64
           profile: pixel_6
           cores: 4
-          disk-size: 4096M
           force-avd-creation: false
           disable-animations: true
           emulator-options: ${{ env.EMULATOR }}
@@ -114,7 +113,6 @@ jobs:
           arch: x86_64
           profile: pixel_6
           cores: 4
-          disk-size: 4096M
           force-avd-creation: false
           disable-animations: true
           emulator-boot-timeout: 240

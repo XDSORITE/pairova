@@ -1113,7 +1113,7 @@ try:
     sh("logcat -G 8M")
     settle()
     install()
-    sh("logcat -c")
+    sh("logcat -c", check=False)  # Android 8 may refuse, and has nothing of ours yet
     sh(f"am start -W -n {PKG}/.MainActivity")
     find("Set up Pairova", 40)
     shot("1-setup")

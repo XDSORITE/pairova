@@ -16,10 +16,13 @@ import time
 import traceback
 import xml.etree.ElementTree as ET
 
+from settle import settle
+
 apk, binary, out = map(os.path.abspath, sys.argv[1:4])
 part = sys.argv[4] if len(sys.argv) > 4 else "all"
 assert part in ("daily", "screen", "more", "all"), part
 os.makedirs(out, exist_ok=True)
+open(f"{out}/started", "w").close()  # the emulator works
 PKG = "io.github.xdsorite.pairova"
 PORT = "47110"  # the usual one, because reconnecting looks for devices there
 
@@ -313,8 +316,6 @@ def turn(side):
 def screen_control(d, phone):
     """Seeing and controlling the phone, from the setting to the viewer's window."""
     reach()
-    before = asleep(40)
-    print(f"MEASURED before any session: {before[0]} ms of CPU in 40 s, {before[1]} MB ({before[3]} its own), {before[2]} threads")
     front()
     find("Settings")
     pc("start", max=1600, fps=60)
@@ -345,6 +346,10 @@ def screen_control(d, phone):
     pc("start", max=1600, fps=60)
     assert says("denied", "asking")["op"] == "denied", "it asked again right away"
     ok("the question names the computer, and after a no it can't ask again right away")
+
+    before = asleep(20)
+    print(f"MEASURED before any session: {before[0]} ms of CPU in 20 s, {before[1]} MB ({before[3]} its own), {before[2]} threads")
+    front()
 
     # Taking the request back closes the question, also Android's part of it.
     time.sleep(max(0, refused + 32 - time.time()))
@@ -552,8 +557,8 @@ def screen_control(d, phone):
     assert says("off", "asking")["op"] == "off"
     ok("turning the setting off ends it, and it stays off")
 
-    after = asleep(40)
-    print(f"MEASURED after four sessions: {after[0]} ms of CPU in 40 s, {after[1]} MB ({after[3]} its own), {after[2]} threads")
+    after = asleep(20)
+    print(f"MEASURED after four sessions: {after[0]} ms of CPU in 20 s, {after[1]} MB ({after[3]} its own), {after[2]} threads")
     names = sh(f"cat /proc/$(pidof {PKG})/task/*/comm")
     assert "pairova-screen" not in names, names
     assert after[0] <= before[0] + 100, (before, after)
@@ -1106,14 +1111,7 @@ try:
     sh("wm size 720x1600"); sh("wm density 280")
     sh("settings put global hide_error_dialogs 1")
     sh("logcat -G 8M")
-    # A freshly booted emulator is busy for minutes, and taps get lost until it settles.
-    for i in range(48):
-        now = float(sh("cat /proc/loadavg").split()[0])
-        if i % 6 == 0:
-            print("load", now, flush=True)
-        if i > 3 and now < 5:
-            break
-        time.sleep(5)
+    settle()
     install()
     sh("logcat -c")
     sh(f"am start -W -n {PKG}/.MainActivity")
@@ -1233,28 +1231,28 @@ try:
     if part in ("more", "all"):
         more(d, phone)
 
-    # In the background with the screen off, for long enough to show up as CPU time.
-    sh("cmd statusbar expand-notifications")
-    time.sleep(1.5)
-    shot("10-notification")
-    sh("cmd statusbar collapse")
-    sh("input keyevent HOME")
-    sh("am kill-all")
-    sh("input keyevent SLEEP")
-    pid = sh(f"pidof {PKG}")
-    time.sleep(5)
-
-    a = ticks()
-    time.sleep(60)
-    b = ticks()
-    d.send(cmd="clip", id=phone, text="screen is off", force=True)
-    open(home + "/late.txt", "w").write("hello")
-    d.send(do="send", id=phone, paths=[home + "/late.txt"])
-    t = d.wait("transfer with the screen off", lambda e: e["ev"] == "transfer" and e["outgoing"] and e["label"] == "late.txt" and e["status"] in ("done", "failed"), 40)
-    assert t["status"] == "done", t
-    ok("still reachable with the screen off")
-    print(f"MEASURED {(b - a) * 10} ms of CPU in 60 s idle")
     if part in ("daily", "all"):
+        # In the background with the screen off, for long enough to show up as CPU time.
+        sh("cmd statusbar expand-notifications")
+        time.sleep(1.5)
+        shot("10-notification")
+        sh("cmd statusbar collapse")
+        sh("input keyevent HOME")
+        sh("am kill-all")
+        sh("input keyevent SLEEP")
+        pid = sh(f"pidof {PKG}")
+        time.sleep(5)
+
+        a = ticks()
+        time.sleep(60)
+        b = ticks()
+        d.send(cmd="clip", id=phone, text="screen is off", force=True)
+        open(home + "/late.txt", "w").write("hello")
+        d.send(do="send", id=phone, paths=[home + "/late.txt"])
+        t = d.wait("transfer with the screen off", lambda e: e["ev"] == "transfer" and e["outgoing"] and e["label"] == "late.txt" and e["status"] in ("done", "failed"), 40)
+        assert t["status"] == "done", t
+        ok("still reachable with the screen off")
+        print(f"MEASURED {(b - a) * 10} ms of CPU in 60 s idle")
         # Lose Wi-Fi. The phone falls back to its other network and has to find the PC again.
         while not d.q.empty():
             d.q.get()

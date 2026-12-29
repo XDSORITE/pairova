@@ -1005,7 +1005,11 @@ def network_gone():
         if any(re.fullmatch("Connected.*", n.get("text", "")) for n in nodes()):
             break
         if i == 4:
-            print("   still offline:", sh("ping -c 2 -W 2 10.0.2.2; ip route get 10.0.2.2; ip -4 -o addr", check=False))
+            app_uid = sh(f"stat -c %u /data/data/{PKG}", check=False)
+            host = subprocess.Popen(["sudo", "timeout", "30", "tcpdump", "-lni", "any", "port", PORT], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print("   still offline:", sh(f"ping -c 2 -W 2 10.0.2.2; ip -4 -o addr; ip rule; ip route get 10.0.2.2 uid {app_uid}; cat /proc/net/udp /proc/net/udp6; "
+                                          f"ip netns; timeout 30 tcpdump -lni any port {PORT} 2>&1; dumpsys netpolicy | grep {app_uid}; echo -", check=False))
+            print("   and here:", host.communicate()[0])
         time.sleep(10)
     find("Connected.*")
     print(sh("ip -4 -o addr", check=False))

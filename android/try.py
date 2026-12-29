@@ -136,7 +136,7 @@ def screen_control(d, phone):
     def says(*ops):
         return d.wait("screen " + " or ".join(ops), lambda e: app("screen")(e) and e["body"]["op"] in ops)["body"]
 
-    allow = "Start|Start now|Share screen|Share entire screen"
+    allow = "Start|Start now|Share screen"
     pc("start", max=1600, fps=60)
     assert says("off", "asking")["op"] == "off", "it is off until someone turns it on"
     ok("screen control is off by default")

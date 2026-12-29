@@ -139,6 +139,7 @@ fn cli(cmd: &str, mut args: Vec<String>) -> Result<(), String> {
             c.send(json!({"cmd": "connect", "addr": args.first().ok_or("give an IP address")?}));
             ipc::spawn_self(&["gui"]).map_err(|e| e.to_string())
         }
+        "quit" if !ipc::running() => Ok(()),
         "quit" => {
             let c = connect_and_state()?.0;
             c.send(json!({"do": "quit"}));

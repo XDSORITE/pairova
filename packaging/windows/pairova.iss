@@ -59,12 +59,13 @@ Name: "{autodesktop}\Pairova"; Filename: "{app}\pairova.exe"; AppUserModelID: "X
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Pairova"; ValueData: """{app}\pairova.exe"" daemon"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Pairova"" dir=in action=allow program=""{app}\pairova.exe"" profile=private,domain,public remoteip=localsubnet enable=yes"; Verb: runas; Flags: shellexec runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Adding the firewall rule"
+; Block rules beat allow rules, and Windows makes them when someone cancels its firewall question.
+Filename: "{sys}\cmd.exe"; Parameters: "/c ""{sys}\netsh.exe advfirewall firewall delete rule name=all program=""{app}\pairova.exe"" & {sys}\netsh.exe advfirewall firewall add rule name=""Pairova"" dir=in action=allow program=""{app}\pairova.exe"" profile=private,domain,public remoteip=localsubnet enable=yes"""; Verb: runas; Flags: shellexec runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Adding the firewall rule"
 Filename: "{app}\pairova.exe"; Description: "Open Pairova"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Pairova"" program=""{app}\pairova.exe"""; Verb: runas; Flags: shellexec runhidden waituntilterminated; RunOnceId: "firewall"; Tasks: firewall
 Filename: "{app}\pairova.exe"; Parameters: "quit"; Flags: runhidden waituntilterminated; RunOnceId: "quit"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\pairova.exe"""; Verb: runas; Flags: shellexec runhidden waituntilterminated; RunOnceId: "firewall"; Tasks: firewall
 Filename: "{app}\pairova.exe"; Parameters: "remove"; Flags: runhidden waituntilterminated; RunOnceId: "menus"
 
 [Code]

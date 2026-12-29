@@ -119,6 +119,15 @@ async fn pump<S: AsyncRead + AsyncWrite>(s: S, mut rx: UnboundedReceiver<String>
     tokio::select! { _ = read => {}, _ = write => {} }
 }
 
+/// Is a daemon running? Unlike [`Client::connect`], this does not start one.
+pub fn running() -> bool {
+    #[cfg(unix)]
+    return std::os::unix::net::UnixStream::connect(path()).is_ok();
+    // Any error but "not found" means that the pipe exists and is busy.
+    #[cfg(windows)]
+    return !matches!(std::fs::OpenOptions::new().read(true).write(true).open(path()), Err(e) if e.kind() == io::ErrorKind::NotFound);
+}
+
 /// A connection to the daemon. Dropping it sends what is queued and disconnects.
 pub struct Client {
     tx: Option<UnboundedSender<String>>,

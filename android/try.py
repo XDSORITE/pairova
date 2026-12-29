@@ -259,7 +259,7 @@ try:
     shot("2-allowed")
     ok("setup screen notices what was allowed")
     tap("Continue", scroll=4)
-    find("Looking for devices")
+    find("Looking for devices|Nearby")  # sometimes it finds the PC first
     shot("3-devices")
 
     tap("Add by IP address")

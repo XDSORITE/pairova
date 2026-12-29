@@ -1229,21 +1229,21 @@ try:
         shot("7-ring")
         def players():
             x = sh("dumpsys audio", check=False)
-            return [n.strip() for n in x.splitlines() if "AudioPlaybackConfiguration" in n and "USAGE_ALARM" in n and "state:started" in n]
+            return [n.strip() for n in x.splitlines() if "USAGE_ALARM" in n and "state:started" in n]
 
         said = "is looking for this phone" in sh("dumpsys notification --noredact", check=False)
         loud = players()
         if not loud:
-            print("\n".join(n for n in sh("dumpsys audio", check=False).splitlines() if "piid" in n or "USAGE_ALARM" in n)[-3000:])
+            print("\n".join(n for n in sh("dumpsys audio", check=False).splitlines() if "piid" in n or "ALARM" in n or "state:" in n)[-3000:])
             print(sh("logcat -d | grep -iE 'ringtone|mediaplayer' | tail -15", check=False))
         d.send(cmd="app", id=phone, body={"k": "ring", "on": False})
         time.sleep(2)
         after = players()
         print("   ring:", said, loud[:1], flush=True)
         assert said, "no notification for the ringing phone"
-        assert loud, "the phone did not ring"
+        assert loud or API < 28, "the phone did not ring"  # Android 8 does not list its players
         assert not after, "it kept ringing"
-        ok("ringing, and stopping it from the PC")
+        ok("ringing, and stopping it from the PC" if loud else "the ringing notification, though not that it makes a sound")
 
         sh(f"am start -W -n {PKG}/.MainActivity")
         tap("Touchpad")
@@ -1261,7 +1261,7 @@ try:
 
     if part in ("screen", "all"):
         screen_control(d, phone)
-    if part != "screen":
+    if part in ("more", "long", "all"):
         more(d, phone)
 
     if part in ("daily", "all"):
@@ -1293,6 +1293,12 @@ try:
         start = time.time()
         d.wait("reconnecting", lambda e: e["ev"] == "connected", 60)
         ok(f"reconnected by itself, {time.time() - start:.0f} s after losing Wi-Fi")
+        if part == "daily":
+            sh("svc wifi enable")
+            sh("input keyevent WAKEUP")
+            sh("wm dismiss-keyguard")
+            time.sleep(10)
+            more(d, phone)
     print(f"MEASURED {meminfo()[:2]} MB in all and its own")
     crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)
     assert not crash, crash

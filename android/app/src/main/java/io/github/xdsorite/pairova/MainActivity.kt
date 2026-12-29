@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -32,13 +33,14 @@ class MainActivity : Activity() {
     private var lock: WifiManager.MulticastLock? = null
     private var codeDialog: AlertDialog? = null
     private val main = Handler(Looper.getMainLooper())
-    private val draw = Runnable { render() }
+    private val draw = Runnable { redraw() }
+    private var held = false
     private var dragging = false
     private val look = object : Runnable {
         override fun run() { Core.cmd("refresh"); main.postDelayed(this, 12_000) }
     }
 
-    private val events: (JSONObject) -> Unit = { e ->
+    private val events: (JSONObject) -> Unit = events@{ e ->
         when (e.optString("ev")) {
             "error" -> Toast.makeText(this, e.optString("text"), Toast.LENGTH_LONG).show()
             "pair_done" -> if (e.optBoolean("ok")) {
@@ -47,6 +49,8 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Not paired with ${e.optString("name")}", Toast.LENGTH_SHORT).show()
             }
         }
+        // Every tap from a computer is one of these, and none of them changes this page.
+        if (e.optString("ev") == "app" && e.optJSONObject("body")?.optString("k") == "screen") return@events
         // Many events can arrive in one go. Draw once for all of them.
         main.removeCallbacks(draw)
         main.postDelayed(draw, 60)
@@ -78,6 +82,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         visible = false
+        held = false
         Core.unlisten(events)
         main.removeCallbacks(look)
         lock?.release()
@@ -107,6 +112,17 @@ class MainActivity : Activity() {
         LinkService.start(this)
         startService(Intent(this, LinkService::class.java).setAction("again"))
         render()
+    }
+
+    /** Drawing makes new buttons, and one that is being pressed would lose its tap. */
+    private fun redraw() { if (held) main.postDelayed(draw, 100) else render() }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> held = true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> held = false
+        }
+        return super.dispatchTouchEvent(e)
     }
 
     private fun go(s: String) { screen = s; scroll.scrollTo(0, 0); render() }

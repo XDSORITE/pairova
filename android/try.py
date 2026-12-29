@@ -235,9 +235,20 @@ try:
     ok("dismissed from the PC")
 
     d.send(cmd="app", id=phone, body={"k": "ring", "on": True})
-    time.sleep(2)
+    time.sleep(3)
     shot("7-ring")
+    playing = "dumpsys audio | grep -c 'USAGE_ALARM.*state:started\\|state:started.*USAGE_ALARM'"
+    said = sh("dumpsys notification --noredact | grep -c 'is looking for this phone'", check=False)
+    loud = sh(playing, check=False)
     d.send(cmd="app", id=phone, body={"k": "ring", "on": False})
+    time.sleep(2)
+    print("   ring:", said, "notification lines,", loud, "alarm players, then", sh(playing, check=False))
+    if said == "0" or loud == "0":
+        print(sh("dumpsys audio | grep -i 'usage=\\|state:' | tail -15", check=False))
+    assert said != "0", "no notification for the ringing phone"
+    assert loud != "0", "the phone did not ring"
+    assert sh(playing, check=False) == "0", "it kept ringing"
+    ok("ringing, and stopping it from the PC")
 
     sh(f"am start -W -n {PKG}/.MainActivity")
     tap("Touchpad")

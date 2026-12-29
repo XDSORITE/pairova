@@ -24,6 +24,12 @@ object Setup {
 
     fun directOk(c: Context) = has(c, directPermission())
 
+    /** Android 8 refuses to write for an app that may not read. */
+    private val storage = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+
+    /** Android only offers the way out after it has refused once. */
+    const val RESTRICTED = "If Android denies this to Pairova, open App info after that, tap the three dots, choose Allow restricted settings and try again."
+
     val needs: List<Need> = buildList {
         add(Need("Show notifications", "Keeps a small Pairova notification in place with a Send clipboard button, and tells you when files arrive.",
             { it.getSystemService(NotificationManager::class.java).areNotificationsEnabled() },
@@ -39,10 +45,10 @@ object Setup {
             { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
             { it.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${it.packageName}"))) }))
         if (Build.VERSION.SDK_INT <= 29) add(Need("Save files", "Puts received files in Download/Pairova.",
-            { has(it, Manifest.permission.WRITE_EXTERNAL_STORAGE) }, { it.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1) }))
+            { storage.all { p -> has(it, p) } }, { it.requestPermissions(storage, 1) }))
         if (Build.VERSION.SDK_INT >= 29) add(Need("Find nearby Wi-Fi devices", "Used only for Wi-Fi Direct, to connect when there is no shared network." + if (Build.VERSION.SDK_INT < 33) " This Android version calls it location; Pairova never reads your location." else "",
             { directOk(it) }, { it.requestPermissions(arrayOf(directPermission(), Manifest.permission.ACCESS_COARSE_LOCATION), 1) }))
-        add(Need("Read notifications", "Shows this phone's notifications and media controls on your computers." + if (Build.VERSION.SDK_INT >= 33) " If the switch is greyed out, open App info for Pairova, tap the three dots and choose Allow restricted settings." else "",
+        add(Need("Read notifications", "Shows this phone's notifications and media controls on your computers." + if (Build.VERSION.SDK_INT >= 33) " $RESTRICTED" else "",
             { NotesService.allowed(it) }, { it.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }))
     }
 

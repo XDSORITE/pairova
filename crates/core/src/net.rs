@@ -109,7 +109,11 @@ pub fn for_screen(s: &TcpStream) {
     let sock = SockRef::from(s);
     let _ = sock.set_tcp_keepalive(&TcpKeepalive::new().with_time(Duration::from_secs(10)).with_interval(Duration::from_secs(5)));
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    let _ = sock.set_tcp_notsent_lowat(32 * 1024);
+    {
+        let _ = sock.set_tcp_notsent_lowat(32 * 1024);
+        // Also what is on its way. A slow router would otherwise collect seconds of it.
+        let _ = sock.set_send_buffer_size(64 * 1024);
+    }
 }
 
 pub struct Route {

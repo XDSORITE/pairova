@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.wifi.WifiManager
@@ -52,17 +53,18 @@ class ScreenService : Service() {
         val grant = Screen.grant
         if (!shown || v == null || grant == null) return Screen.end()
         Screen.service = this
-        val p = runCatching { getSystemService(MediaProjectionManager::class.java).getMediaProjection(android.app.Activity.RESULT_OK, grant) }.onFailure { Log.w("Pairova", "screen permission", it) }.getOrNull() ?: return Screen.end()
+        val app = applicationContext // Android keeps what it gets here for a while after the end
+        val p = runCatching { app.getSystemService(MediaProjectionManager::class.java).getMediaProjection(android.app.Activity.RESULT_OK, grant) }.onFailure { Log.w("Pairova", "screen permission", it) }.getOrNull() ?: return Screen.end()
         projection = p
         p.registerCallback(stopped, main)
         registerReceiver(off, IntentFilter(Intent.ACTION_SCREEN_OFF))
         // Otherwise the screen would time out and lock while someone is watching it from the computer.
         @Suppress("DEPRECATION")
-        awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "pairova:screen").apply { acquire(4 * 60 * 60 * 1000L) }
+        awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "pairova:screen").apply { acquire(4 * 60 * 60 * 1000L) }
         @Suppress("DEPRECATION")
         val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
-        wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(mode, "pairova:screen").apply { acquire() }
-        capture = Capture(this, p, v.max, v.fps, { mine { Screen.started() } }, { mine { Screen.end() } }).also { it.begin() }
+        wifi = app.getSystemService(WifiManager::class.java).createWifiLock(mode, "pairova:screen").apply { acquire() }
+        capture = Capture(app, p, v.max, v.fps, { mine { Screen.started() } }, { mine { Screen.end() } }).also { it.begin() }
     }
 
     /** The capture reports from its own thread, maybe after this session has ended. */
@@ -96,6 +98,11 @@ class ScreenService : Service() {
         wifi = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        capture?.check()
     }
 
     override fun onDestroy() {

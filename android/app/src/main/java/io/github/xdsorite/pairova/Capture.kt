@@ -25,7 +25,7 @@ private const val AVC = MediaFormat.MIMETYPE_VIDEO_AVC
  * the session. A still screen gives at most two tiny frames a second.
  */
 class Capture(
-    c: Context,
+    c: Context, // the application, because Android holds on to it for a while
     private val projection: MediaProjection,
     private val max: Int,
     private val fps: Int,
@@ -59,6 +59,10 @@ class Capture(
     private var easedAt = 0L
     private var giveUp = 0L
     private var firstUs = -1L
+    private var strict = false // this encoder wants to hear the level too
+    private var quickest = Long.MAX_VALUE // from the screen to here, in microseconds, give or take a constant
+    private var lateAt = 0L
+    private var late = 0
 
     /** Separate from the constructor, so the thread never sees a half-made object. */
     fun begin() {
@@ -108,10 +112,13 @@ class Capture(
     private val turned = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
         override fun onDisplayRemoved(id: Int) {}
-        override fun onDisplayChanged(id: Int) {
-            if (id == Display.DEFAULT_DISPLAY && !closed && shape?.from != screen()) restart()
-        }
+        override fun onDisplayChanged(id: Int) { if (id == Display.DEFAULT_DISPLAY) look() }
     }
+
+    /** Android 14 can still report the old size when it says that the display changed. So the service asks again. */
+    fun check() { on.post { look() } }
+
+    private fun look() { if (!closed && shape != null && shape?.from != screen()) restart() }
 
     private val waiting = object : Runnable {
         override fun run() {
@@ -164,6 +171,8 @@ class Capture(
                 shape = Shape(from, w, h)
                 head = null
                 fresh = true
+                quickest = Long.MAX_VALUE
+                lateAt = 0
                 sized = false
                 c.start()
                 // One projection may make only one display, so later encoders take over the first one.
@@ -177,7 +186,7 @@ class Capture(
             }.onFailure { Log.w("Pairova", "no ${w}x$h picture from ${c.name}", it) }.isSuccess
             if (worked) break
             if (codec == null) c.release() else shut()
-            shrink *= 0.75f
+            if (!strict) strict = true else shrink *= 0.75f
         }
         return true
     }
@@ -201,6 +210,8 @@ class Capture(
     private fun format(w: Int, h: Int, varies: Boolean) = MediaFormat.createVideoFormat(AVC, w, h).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
         setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+        // Android 11 and older can refuse a profile without a level. Newer ones find the level themselves.
+        if (strict) setInteger(MediaFormat.KEY_LEVEL, level(w, h))
         setInteger(MediaFormat.KEY_BIT_RATE, bitrate(w, h))
         // A steady bitrate would pad a still picture.
         if (varies) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
@@ -218,6 +229,17 @@ class Capture(
         setInteger(MediaFormat.KEY_LATENCY, 1)
         if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         // Not KEY_PREPEND_HEADER_TO_SYNC_FRAMES: Android's own encoder then refuses to work. See [join].
+    }
+
+    /** The lowest one that allows this many blocks of 16 by 16 pixels, in one picture and in a second. */
+    private fun level(w: Int, h: Int): Int {
+        val blocks = ((w + 15) / 16) * ((h + 15) / 16)
+        return when {
+            blocks <= 3600 && blocks * fps <= 108_000 -> MediaCodecInfo.CodecProfileLevel.AVCLevel31
+            blocks <= 8192 && blocks * fps <= 245_760 -> MediaCodecInfo.CodecProfileLevel.AVCLevel4
+            blocks <= 8704 && blocks * fps <= 522_240 -> MediaCodecInfo.CodecProfileLevel.AVCLevel42
+            else -> MediaCodecInfo.CodecProfileLevel.AVCLevel51
+        }
     }
 
     private val output = object : MediaCodec.Callback() {
@@ -260,6 +282,10 @@ class Capture(
             keyAt = SystemClock.uptimeMillis()
             on.removeCallbacks(forceKey)
         }
+        if (tooSlow(info.presentationTimeUs)) {
+            shrink *= 0.75f
+            return restart()
+        }
         if (firstUs < 0) firstUs = info.presentationTimeUs
         val ms = ((info.presentationTimeUs - firstUs) / 1000).toInt()
         val h = head
@@ -272,6 +298,26 @@ class Capture(
             }
             else -> over()
         }
+    }
+
+    /**
+     * An encoder that can't keep up works through a queue of old pictures, seconds behind the screen.
+     * True once that has lasted for two seconds of movement.
+     */
+    private fun tooSlow(us: Long): Boolean {
+        val age = System.nanoTime() / 1000 - us
+        quickest = minOf(quickest, age)
+        if (age - quickest < 400_000 || shrink < 0.5f) {
+            lateAt = 0
+            return false
+        }
+        val now = SystemClock.uptimeMillis()
+        if (lateAt == 0L) {
+            lateAt = now
+            late = 0
+        }
+        // A still screen gives two pictures a second, and those don't say anything.
+        return ++late > 8 && now - lateAt > 2000
     }
 
     private fun startsWithSps(b: ByteBuffer): Boolean {
@@ -288,7 +334,7 @@ class Capture(
     }
 
     private fun pace(part: Float) {
-        ease = part.coerceIn(0.15f, 1f)
+        ease = part.coerceIn(0.05f, 1f)
         easedAt = SystemClock.uptimeMillis()
         val s = shape ?: return
         runCatching { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitrate(s.w, s.h)) }) }

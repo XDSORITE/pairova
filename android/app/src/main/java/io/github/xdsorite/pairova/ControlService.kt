@@ -233,7 +233,7 @@ class ControlService : AccessibilityService() {
     private var secretIn: AccessibilityNodeInfo? = null
 
     private fun edit(change: (String, Int, Int) -> Pair<String, Int>?) {
-        val f = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: return
+        val f = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.refresh() && it.isEditable } ?: return
         val hint = f.isShowingHintText
         var old = if (hint) "" else f.text?.toString().orEmpty()
         // A password only shows as dots here, and writing those back would ruin it. So work with

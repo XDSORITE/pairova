@@ -331,7 +331,7 @@ class MainActivity : Activity() {
         val on = ControlService.allowed(context)
         put(label("Touch and typing", 17f, bold = true))
         put(label(if (on) "On. A computer you approve can tap, scroll and type here." else "Off. Computers can only watch. To change that, open accessibility settings, choose Pairova and turn it on. Pairova uses it only to tap, scroll and type while a computer you approved is connected.", 14f, R.color.soft), 4)
-        if (!on && Build.VERSION.SDK_INT >= 33) put(label("If Android says the setting is restricted, open App info, tap the three dots, choose Allow restricted settings and try again.", 14f, R.color.soft), 8)
+        if (!on && Build.VERSION.SDK_INT >= 33) put(label(Setup.RESTRICTED, 14f, R.color.soft), 8)
         put(row {
             put(button("Accessibility settings", !on) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
             if (!on && Build.VERSION.SDK_INT >= 33) put(button("App info") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, left = 8)

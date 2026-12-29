@@ -237,7 +237,7 @@ class ScreenActivity : Activity() {
 
     private fun system() {
         val v = viewer ?: return
-        val m = getSystemService(MediaProjectionManager::class.java)
+        val m = applicationContext.getSystemService(MediaProjectionManager::class.java)
         // Touches are placed on the whole screen, so don't offer to share a single app.
         val question = if (Build.VERSION.SDK_INT >= 34) m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) else m.createScreenCaptureIntent()
         @Suppress("DEPRECATION")

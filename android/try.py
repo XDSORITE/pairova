@@ -64,7 +64,7 @@ def details():
     if pid:
         sh(f"kill -3 {pid}", check=False)
         time.sleep(3)
-        print(sh("cat $(ls -t /data/anr/* | head -1) | grep -A25 '\"main\"'", check=False))
+        print(sh("cat $(ls -t /data/anr/* | head -1) < /dev/null | grep -A25 '\"main\"'", check=False))
     print(sh("dumpsys connectivity | grep -iE 'Active default|NetworkAgentInfo|DISCONNECTED|lost' | cut -c1-200 | head -20", check=False))
     print(sh(f"logcat -d -t 1500 | grep -iE '{PKG}|AndroidRuntime|pairova|ANR in|MediaProjection|CCodec|MediaCodec' | grep -v CCodecConfig | tail -80", check=False), flush=True)
 
@@ -385,14 +385,18 @@ def screen_control(d, phone):
     v = Video(phone)
     v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
     print(f"MEASURED first picture {time.time() - t:.2f} s after connecting")
-    assert v.got[0][0] == 1 and v.size() == (720, 1600), v.got[0]
+    w, h = v.size()
+    # The encoder in software of older versions only does small pictures.
+    small = API < 34 and h < 1600
+    assert v.got[0][0] == 1 and ((w, h) == (720, 1600) or small and abs(w / h - 0.45) < 0.01), v.got[0]
+    close = 10 if small else 6
     first = next(p for p in v.got if p[0] == 2)
     assert first[1] == 1 and first[3][:5].lstrip(b"\0")[:2] in (b"\x01\x67", b"\x01\x27"), first[3][:20]
     time.sleep(1.5)
     a = v.picture("13-screen-list")
     off = differ(a, screenshot())
     print(f"MEASURED the decoded picture is {off:.1f} of 255 away from the real screen")
-    assert a[:2] == (720, 1600) and off < 6
+    assert a[:2] == (w, h) and off < close
     ok("size, key frame, and the right picture and colours")
 
     n = len(v.got)
@@ -400,7 +404,7 @@ def screen_control(d, phone):
     v.until("no new picture after a tap", lambda: len(v.got) > n)
     time.sleep(2)
     b = v.picture("14-screen-settings")
-    assert differ(a, b) > 8 and differ(b, screenshot()) < 6, (differ(a, b), differ(b, screenshot()))
+    assert differ(a, b) > 8 and differ(b, screenshot()) < close, (differ(a, b), differ(b, screenshot()))
     ok("a tap from the PC changes the picture")
     time.sleep(3)
     m, n, c = len(v.got), sum(len(p[3]) for p in v.got), ticks()
@@ -427,7 +431,7 @@ def screen_control(d, phone):
     x1, y1 = middle(find("Back"))
     time.sleep(4)
     side = v.picture("15-screen-turned")
-    assert differ(side, screenshot()) < 6, (side[:2], differ(side, screenshot()))
+    assert differ(side, screenshot()) < close, (side[:2], differ(side, screenshot()))
     poke(x1 / 1600, y1 / 720)
     find("Your devices")
     ok("turned on its side, and touch still lands in the right place")
@@ -484,6 +488,7 @@ def screen_control(d, phone):
     screen = subprocess.Popen(["Xvfb", ":77", "-screen", "0", "900x900x24"], stderr=subprocess.DEVNULL)
     time.sleep(2)
     x11 = env | {"DISPLAY": ":77"}
+    subprocess.run([binary, "decoder", "install"], env=env, check=True, timeout=60)
     viewer = subprocess.Popen([binary, "screen", phone], env=x11)
 
     def xdo(*a):
@@ -1179,8 +1184,8 @@ try:
         shot("6-received")
 
         where = "content://media/external/" + ("downloads" if API >= 29 else "file")
-        row = sh(f"content query --uri {where} --projection _id:_display_name")
-        n = re.search(r"_id=(\d+), _display_name=pic", row)
+        row = sh(f"content query --uri {where} --projection _id:_data")
+        n = re.search(r"_id=(\d+), _data=\S.*/pic ", row)
         assert n, row[-500:]
         sh(f"am start -W -n {PKG}/.ShareActivity -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM {where}/{n[1]}")
         t = d.wait("file from phone", lambda e: e["ev"] == "transfer" and not e["outgoing"] and e["status"] in ("done", "failed", "cancelled"), 60)

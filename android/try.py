@@ -1,6 +1,6 @@
-"""Drives the real app on an emulator against a real desktop service. Usage: try.py APK PAIROVA_BINARY OUT [daily|screen]
+"""Drives the real app on an emulator against a real desktop service. Usage: try.py APK PAIROVA_BINARY OUT [daily|screen|more]
 
-The two parts can run side by side on two emulators. Without one, everything runs in a row."""
+The parts can run side by side on several emulators. Without one, everything runs in a row."""
 import hashlib
 import json
 import os
@@ -13,11 +13,12 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import xml.etree.ElementTree as ET
 
 apk, binary, out = map(os.path.abspath, sys.argv[1:4])
 part = sys.argv[4] if len(sys.argv) > 4 else "all"
-assert part in ("daily", "screen", "all"), part
+assert part in ("daily", "screen", "more", "all"), part
 os.makedirs(out, exist_ok=True)
 PKG = "io.github.xdsorite.pairova"
 PORT = "47110"  # the usual one, because reconnecting looks for devices there
@@ -167,7 +168,7 @@ class Video:
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(home + "/c/pairova.sock")
         self.s.sendall((json.dumps({"do": "screen", "id": phone}) + "\n").encode())
-        self.got, self.over = [], False
+        self.got, self.at, self.over = [], [], False
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
@@ -175,7 +176,9 @@ class Video:
         while len(h := f.read(12)) == 12:
             kind, flags, zero, n, ms = struct.unpack(">BBHII", h)
             assert kind in (1, 2) and flags < 2 and zero == 0 and n <= 4 << 20, h
-            self.got.append((kind, flags, ms, f.read(n)))
+            data = f.read(n)
+            self.at.append(time.time())
+            self.got.append((kind, flags, ms, data))
         self.over = True
 
     def until(self, what, f, t=15):
@@ -202,17 +205,26 @@ class Video:
         return pic
 
 
-def cost():
-    pid = sh(f"pidof {PKG}")
-    return int(re.search(r"TOTAL PSS:\s*(\d+)", sh(f"dumpsys meminfo {PKG}"))[1]) // 1024, int(sh(f"ls /proc/{pid}/task | wc -l"))
-
-
-def inside():
-    """What the app's memory and threads are, for a look by hand."""
+def meminfo():
+    """The app's memory by part in MB. "System" is its share of what other apps use too."""
     info = sh(f"dumpsys meminfo {PKG}")
+    total = int(re.search(r"TOTAL(?: PSS)?:\s*(\d+)", info)[1]) // 1024
     part = {k: re.search(k + r":\s*(\d+)", info[info.index("App Summary"):]) for k in ("Java Heap", "Native Heap", "Code", "Stack", "Graphics", "Private Other", "System")}
-    names = sorted(re.sub(r"[\d:_-]+\w*$", "", n) for n in sh(f"cat /proc/$(pidof {PKG})/task/*/comm").split("\n"))
-    print("  ", {k: int(m[1]) // 1024 for k, m in part.items() if m}, {n: names.count(n) for n in dict.fromkeys(names)}, flush=True)
+    part = {k: int(m[1]) / 1024 for k, m in part.items() if m}
+    things = {k: int(m[1]) for k in ("Views", "ViewRootImpl", "Activities", "AppContexts") if (m := re.search(rf"\b{k}:\s*(\d+)", info))}
+    return total, round(sum(part.values()) - part["System"], 1), part, things
+
+
+def threads():
+    return sorted(re.sub(r"[\d:_-]+\w*$", "", n) for n in sh(f"cat /proc/$(pidof {PKG})/task/*/comm").split("\n"))
+
+
+def cost():
+    """Memory in MB, threads, and the part of the memory that no other app shares."""
+    total, own, part, things = meminfo()
+    names = threads()
+    print("  ", {k: round(v) for k, v in part.items()}, things, {n: names.count(n) for n in dict.fromkeys(names)}, flush=True)
+    return total, len(names), own
 
 
 def ticks():
@@ -221,7 +233,7 @@ def ticks():
 
 
 def asleep(seconds):
-    """CPU time in ms in the background with the screen off, then memory in MB and threads."""
+    """CPU time in ms in the background with the screen off, then see [cost]."""
     sh("input keyevent HOME")
     sh("input keyevent SLEEP")
     time.sleep(8)
@@ -229,54 +241,80 @@ def asleep(seconds):
     time.sleep(seconds)
     b = ticks()
     r = (b - a) * 10, *cost()
-    inside()
     sh("input keyevent WAKEUP")
     sh("wm dismiss-keyguard")
     time.sleep(2)
     return r
 
 
-def screen_control(d, phone):
-    """Seeing and controlling the phone, from the setting to the viewer's window."""
-    def pc(op, **k):
-        d.send(cmd="app", id=phone, body={"k": "screen", "op": op, **k})
+def pc(op, **k):
+    d.send(cmd="app", id=phone, body={"k": "screen", "op": op, **k})
 
-    def says(*ops, t=30):
-        return d.wait("screen " + " or ".join(ops), lambda e: app("screen")(e) and e["body"]["op"] in ops, t)["body"]
 
-    def poke(x, y):
-        pc("touch", a="down", x=x, y=y)
-        pc("touch", a="up", x=x, y=y)
+def says(*ops, t=30):
+    return d.wait("screen " + " or ".join(ops), lambda e: app("screen")(e) and e["body"]["op"] in ops, t)["body"]
 
-    def seen(text):
-        return any(re.fullmatch(text, n.get("text", "")) for n in nodes())
 
-    def go_on():
-        """Our own question first. Its button only works after a second."""
-        find(".* wants to see and control this phone", 20)
-        time.sleep(1)
-        tap("Continue")
+def poke(x, y):
+    pc("touch", a="down", x=x, y=y)
+    pc("touch", a="up", x=x, y=y)
 
-    def approve():
-        """Say yes to both questions, as the person at the phone."""
-        go_on()
-        yes = middle(find("Start|Start now|Share screen", 20))
-        # Reading the screen for this test pauses accessibility services. Give ours time to come back.
-        time.sleep(4)
-        sh(f"input tap {yes[0]} {yes[1]}")
-        b = says("started", "denied", "ended")
-        assert b == {"k": "screen", "op": "started", "touch": True}, b
 
-    def front():
-        sh(f"am start -W -n {PKG}/.MainActivity")
+def seen(text):
+    return any(re.fullmatch(text, n.get("text", "")) for n in nodes())
 
-    # The PC can't reach an emulator by itself, so lead that one connection through adb.
+
+def go_on():
+    """Our own question first. Its button only works after a second."""
+    find(".* wants to see and control this phone", 20)
+    time.sleep(1)
+    tap("Continue")
+
+
+def approve():
+    """Say yes to both questions, as the person at the phone."""
+    go_on()
+    yes = middle(find("Start|Start now|Share screen", 20))
+    # Reading the screen for this test pauses accessibility services. Give ours time to come back.
+    time.sleep(4)
+    sh(f"input tap {yes[0]} {yes[1]}")
+    b = says("started", "denied", "ended")
+    assert b == {"k": "screen", "op": "started", "touch": True}, b
+
+
+def front():
+    sh(f"am start -W -n {PKG}/.MainActivity")
+
+
+def reach():
+    """The PC can't reach an emulator by itself, so lead that one connection through adb."""
     adb("forward", "tcp:47111", f"tcp:{PORT}")
     rule = ["OUTPUT", "-d", "10.0.2.0/24", "-p", "tcp", "--dport", PORT, "-j", "REDIRECT", "--to-ports", "47111"]
-    subprocess.run(["sudo", "iptables", "-t", "nat", "-A", *rule], check=True)
+    if subprocess.run(["sudo", "iptables", "-t", "nat", "-C", *rule], capture_output=True).returncode:
+        subprocess.run(["sudo", "iptables", "-t", "nat", "-A", *rule], check=True)
 
+
+def touch_service(on):
+    if on:
+        sh(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.ControlService")
+        sh("settings put secure accessibility_enabled 1")
+    else:
+        sh("settings delete secure enabled_accessibility_services")
+
+
+def turn(side):
+    if API >= 33:
+        sh(f"cmd window user-rotation lock {side}")
+    else:
+        sh("settings put system accelerometer_rotation 0")
+        sh(f"settings put system user_rotation {side}")
+
+
+def screen_control(d, phone):
+    """Seeing and controlling the phone, from the setting to the viewer's window."""
+    reach()
     before = asleep(40)
-    print(f"MEASURED before any session: {before[0]} ms of CPU in 40 s, {before[1]} MB, {before[2]} threads")
+    print(f"MEASURED before any session: {before[0]} ms of CPU in 40 s, {before[1]} MB ({before[3]} its own), {before[2]} threads")
     front()
     find("Settings")
     pc("start", max=1600, fps=60)
@@ -322,9 +360,7 @@ def screen_control(d, phone):
     assert says("denied", "asking")["op"] == "denied"
     ok("a request that was taken back leaves nothing behind")
 
-    svc = f"{PKG}/{PKG}.ControlService"
-    sh(f"settings put secure enabled_accessibility_services {svc}")
-    sh("settings put secure accessibility_enabled 1")
+    touch_service(True)
     for _ in range(3):
         sh("input swipe 360 500 360 1400 200")
     tap("Back")
@@ -376,7 +412,7 @@ def screen_control(d, phone):
     assert seen("Source code|Stop Pairova"), "scrolled the wrong way"
     ok("scrolling")
 
-    sh("cmd window user-rotation lock 1")
+    turn(1)
     v.until("no new size after turning", lambda: v.size() == (1600, 720))
     turned = [i for i, p in enumerate(v.got) if p[0] == 1][-1]
     v.until("no key frame after turning", lambda: any(p[0] == 2 for p in v.got[turned:]))
@@ -390,18 +426,17 @@ def screen_control(d, phone):
     poke(x1 / 1600, y1 / 720)
     find("Your devices")
     ok("turned on its side, and touch still lands in the right place")
-    sh("cmd window user-rotation lock 0")
+    turn(0)
     v.until("no size after turning back", lambda: v.size() == (720, 1600))
 
     # The accessibility service comes and goes in the middle.
-    sh("settings delete secure enabled_accessibility_services")
+    touch_service(False)
     d.wait("touch turned off", lambda e: app("screen", "started")(e) and e["body"]["touch"] is False)
     sh("cmd statusbar expand-notifications")
     time.sleep(1.5)
     find(".*can see this phone")
     sh("cmd statusbar collapse")
-    sh(f"settings put secure enabled_accessibility_services {svc}")
-    sh("settings put secure accessibility_enabled 1")
+    touch_service(True)
     d.wait("touch turned on", lambda e: app("screen", "started")(e) and e["body"]["touch"] is True)
     ok("the PC hears when touch is turned off and on")
     # The same PC starting over gets a new question and no "ended".
@@ -434,7 +469,7 @@ def screen_control(d, phone):
     ok("touch does nothing after the end")
 
     once = asleep(20)
-    print(f"MEASURED after two sessions: {once[0]} ms of CPU in 20 s, {once[1]} MB, {once[2]} threads")
+    print(f"MEASURED after two sessions: {once[0]} ms of CPU in 20 s, {once[1]} MB ({once[3]} its own), {once[2]} threads")
     front()
 
     # Then the window that people use. The dialog has a text field that stays put.
@@ -518,29 +553,554 @@ def screen_control(d, phone):
     ok("turning the setting off ends it, and it stays off")
 
     after = asleep(40)
-    print(f"MEASURED after four sessions: {after[0]} ms of CPU in 40 s, {after[1]} MB, {after[2]} threads")
+    print(f"MEASURED after four sessions: {after[0]} ms of CPU in 40 s, {after[1]} MB ({after[3]} its own), {after[2]} threads")
     names = sh(f"cat /proc/$(pidof {PKG})/task/*/comm")
     assert "pairova-screen" not in names, names
     assert after[0] <= before[0] + 100, (before, after)
-    # Android keeps its video library loaded after the first use. More than that must not pile up.
-    assert after[1] <= once[1] + 5 and after[2] <= once[2] + 5, (once, after)
+    # Android keeps its video library loaded after the first use, which other apps share.
+    assert after[3] <= once[3] + 3 and after[2] <= once[2] + 5, (once, after)
     ok("no work left once it is over, and nothing piles up")
-    sh("settings delete secure enabled_accessibility_services")
-    subprocess.run(["sudo", "iptables", "-t", "nat", "-D", *rule], check=True)
+    touch_service(False)
     front()
 
 
+def edit_text():
+    return next(n for n in nodes() if n.get("class", "").endswith("EditText"))
+
+
+def begin(**k):
+    """A whole start, up to the first picture."""
+    pc("start", **({"max": 1600, "fps": 60} | k))
+    b = says("asking", "denied", "off")
+    assert b["op"] == "asking", b
+    approve()
+    v = Video(phone)
+    v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
+    return v
+
+
+def ended(v, t=10):
+    v.until("the link stays open", lambda: v.over, t)
+    time.sleep(1)
+    left = sh(f"dumpsys activity services {PKG}/.ScreenService | grep -c ServiceRecord", check=False)
+    assert left in ("", "0"), f"the capture still runs: {left}"
+
+
+def finish(v):
+    pc("stop")
+    says("ended")
+    ended(v)
+
+
+def to_list():
+    front()
+    for _ in range(4):
+        if seen("Your devices"):
+            return
+        if not any(n.get("package") == PKG for n in nodes()):
+            sh("cmd statusbar collapse")
+            front()
+        else:
+            sh("input keyevent BACK")
+        time.sleep(1)
+    find("Your devices")
+
+
+def hold(x, y, seconds=1.0):
+    pc("touch", a="down", x=x, y=y)
+    time.sleep(seconds)
+    pc("touch", a="up", x=x, y=y)
+
+
+def ten_sessions():
+    sh("input keyevent HOME")
+    seen_so_far = []
+    for i in range(1, 11):
+        to_list()
+        v = begin()
+        for _ in range(3):
+            pc("scroll", x=0.5, y=0.5, dx=0, dy=-3)
+            time.sleep(0.4)
+        if i % 2:
+            turn(1)
+            v.until("no new size after turning", lambda: v.size()[0] > v.size()[1])
+            turn(0)
+            v.until("no size after turning back", lambda: v.size()[0] < v.size()[1])
+        finish(v)
+        if i in (1, 2, 6, 10):
+            sh(f"kill -10 $(pidof {PKG})", check=False)  # collect garbage, so only what is held counts
+            m = asleep(10)
+            seen_so_far.append(m)
+            print(f"MEASURED after {i} sessions: {m[1]} MB ({m[3]} its own), {m[2]} threads, {m[0]} ms of CPU in 10 s", flush=True)
+    a, b = seen_so_far[1], seen_so_far[-1]
+    assert b[3] <= a[3] + 2 and b[2] <= a[2] + 3, seen_so_far
+    assert "pairova-screen" not in " ".join(threads())
+    ok("ten sessions, and nothing grows")
+
+
+def fingers():
+    """Holding, two quick taps, dragging and typing, on the real thing."""
+    to_list()
+    tap("Settings")
+    v = begin()
+    try:
+        w, h = v.size()
+        find("Receive clipboard")
+        y = middle(find("Receive clipboard"))[1]
+        time.sleep(4)
+        pc("touch", a="down", x=0.5, y=0.7)
+        for i in range(1, 11):
+            time.sleep(0.05)
+            pc("touch", a="move", x=0.5, y=0.7 - 0.02 * i)
+        time.sleep(0.6)
+        pc("touch", a="up", x=0.5, y=0.5)
+        time.sleep(1)
+        moved = y - middle(find("Receive clipboard"))[1]
+        print(f"   dragged by 320, moved by {moved}")
+        assert 260 <= moved <= 330, moved
+        ok("a slow drag moves the page along with the finger")
+        sh("input keyevent BACK")
+        tap("Add by IP address", scroll=2)
+        find("Add a device by IP address")
+        left, top, _, bottom = map(int, re.findall(r"\d+", edit_text().get("bounds")))
+        line = (top + bottom) / 2 / h
+        time.sleep(4)
+        poke((left + 60) / w, line)
+        time.sleep(1)
+        for c in "mmmmmmmm nnnnnnnn":
+            pc("text", text=c)
+        time.sleep(1)
+        for _ in range(2):
+            poke((left + 70) / w, line)
+            time.sleep(0.1)
+        time.sleep(1.5)
+        shot("20-two-taps")
+        pc("text", text="A")
+        time.sleep(1.5)
+        got = edit_text().get("text")
+        assert got == "A nnnnnnnn", f"two quick taps: {got}"
+        ok("two quick taps pick a word, and typing replaces it")
+        time.sleep(4)
+        hold((left + 100) / w, line)
+        time.sleep(1.5)
+        shot("21-held")
+        pc("text", text="B")
+        time.sleep(1.5)
+        got = edit_text().get("text")
+        assert got == "A B", f"holding: {got}"
+        ok("holding picks a word")
+        time.sleep(4)
+        # Every key that edits: A B -> "A B\U0001f600x" and back, then around with the arrows.
+        pc("text", text="\U0001f600x")
+        for k in ("backspace", "backspace", "left", "left", "delete", "right"):
+            pc("key", key=k)
+        pc("text", text="\u00e9!")
+        time.sleep(1.5)
+        got = edit_text().get("text")
+        assert got == "AB\u00e9!", f"editing keys: {got}"
+        ok("arrows, both ways of deleting, accents and emoji")
+        time.sleep(4)
+        pc("key", key="back")
+        pc("key", key="back")
+    finally:
+        finish(v)
+
+
+def password():
+    """A password field shows dots to other apps. Android's own screen for a new lock has one."""
+    to_list()
+    v = begin()
+    try:
+        sh("am start -W -a android.app.action.SET_NEW_PASSWORD")
+        find("Password|.*password.*")
+        tap("Password|.* password")
+        time.sleep(2)
+        if not any(n.get("class", "").endswith("EditText") for n in nodes()):
+            print("   no password field here:", [n.get("text") for n in nodes() if n.get("text")])
+            return
+        time.sleep(4)
+        for c in "abc12":
+            pc("text", text=c)
+        pc("key", key="backspace")
+        pc("text", text="3456")
+        time.sleep(1.5)
+        shot("22-password")
+        f = edit_text()
+        assert f.get("password") == "true" and len(f.get("text")) == 8, (f.get("password"), f.get("text"))
+        ok("typing a password")
+    finally:
+        sh("input keyevent HOME")
+        finish(v)
+
+
+def same_name():
+    """A second computer with the same name as the first."""
+    to_list()
+    other = env | {"PAIROVA_CONFIG": home + "/c2", "PAIROVA_PORT": "47112"}
+    p = subprocess.Popen([binary, "daemon"], env=other)
+    try:
+        time.sleep(1.5)
+        e = App(home + "/c2/pairova.sock")
+        e.send(cmd="rename", name="LAPTOP")
+        time.sleep(1)
+        me = pair(e, 47112)
+        time.sleep(1)
+        to_list()
+        pc("start", max=1600, fps=60)
+        says("asking")
+        find("Laptop wants to see and control this phone", 20)
+        find("Careful: you paired another device with this name.")
+        shot("23-same-name")
+        ok("a warning about two devices with one name")
+        # The other one asks while this question is open, and again during the session.
+        def ask():
+            e.send(cmd="app", id=me, body={"k": "screen", "op": "start", "max": 1600, "fps": 60})
+            return e.wait("answer for the other computer", app("screen"))["body"]["op"]
+        assert ask() == "denied"
+        approve()
+        v = Video(phone)
+        v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
+        assert ask() == "denied"
+        # Nor can it touch anything, or end what isn't its own.
+        e.send(cmd="app", id=me, body={"k": "screen", "op": "key", "key": "home"})
+        e.send(cmd="app", id=me, body={"k": "screen", "op": "stop"})
+        time.sleep(2)
+        assert not v.over and seen("Your devices"), "another computer got through"
+        ok("another computer can't ask, touch or stop during a session")
+        finish(v)
+        e.send(cmd="unpair", id=me)
+        time.sleep(1)
+    finally:
+        p.terminate()
+        p.wait(10)
+
+
+def from_notification():
+    to_list()
+    sh("input keyevent BACK")
+    time.sleep(1)
+    task = re.search(rf"taskId=(\d+): {PKG}", sh("am stack list", check=False))
+    if task:
+        sh(f"am stack remove {task[1]}", check=False)
+    sh("input keyevent HOME")
+    time.sleep(1)
+    pc("start", max=1600, fps=60)
+    says("asking")
+    time.sleep(1)
+    shot("24-asks")
+    assert not seen("Continue"), "a window opened over what the person was doing"
+    sh("cmd statusbar expand-notifications")
+    time.sleep(1.5)
+    tap("Laptop wants to control this phone")
+    approve()
+    v = Video(phone)
+    v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
+    sh("cmd statusbar collapse")
+    time.sleep(2)
+    assert differ(v.picture(), screenshot()) < 8
+    ok("from a notification, with the app closed")
+    finish(v)
+
+
+def phone_call():
+    to_list()
+    v = begin()
+    n = len(v.got)
+    adb("emu", "gsm", "call", "5551234")
+    time.sleep(6)
+    shot("25-call")
+    print("   during the call:", "over" if v.over else f"{len(v.got) - n} packets")
+    adb("emu", "gsm", "cancel", "5551234")
+    time.sleep(3)
+    if v.over:
+        says("ended")
+        ended(v)
+        ok("a call ended the session, and the computer was told")
+    else:
+        n = len(v.got)
+        sh("input keyevent HOME")
+        v.until("no picture after a call", lambda: len(v.got) > n)
+        ok("the session goes on through a call")
+        finish(v)
+
+
+def other_capture():
+    """The phone's own screen recorder also uses a projection, and Android 14 allows only one."""
+    to_list()
+    v = begin()
+    sh("cmd statusbar expand-settings")
+    time.sleep(2)
+    for _ in range(4):
+        tile = next((n for n in nodes() if re.search("screen record|record screen", n.get("content-desc", "") + n.get("text", ""), re.I)), None)
+        if tile is not None:
+            break
+        sh("input swipe 650 700 80 700 200")
+        time.sleep(1)
+    if tile is None:
+        print("   no recorder found:", [n.get("content-desc") or n.get("text") for n in nodes() if n.get("content-desc") or n.get("text")])
+        sh("cmd statusbar collapse")
+        return finish(v)
+    x, y = middle(tile)
+    sh(f"input tap {x} {y}")
+    time.sleep(3)
+    shot("26-recorder")
+    print("   recorder asks:", [n.get("text") for n in nodes() if n.get("text")])
+    go = next((n for n in nodes() if re.fullmatch("Start|Start recording|Record screen|Start now", n.get("text", ""))), None)
+    if go is not None:
+        x, y = middle(go)
+        sh(f"input tap {x} {y}")
+        time.sleep(8)
+        shot("27-recording")
+        print("   while recording:", "over" if v.over else "both run")
+    sh("cmd statusbar collapse")
+    if v.over:
+        says("ended")
+        ended(v)
+        ok("another capture ended the session, and the computer was told")
+    else:
+        n = len(v.got)
+        sh("input keyevent HOME")
+        v.until("no picture next to another capture", lambda: len(v.got) > n)
+        ok("the session goes on next to another capture")
+        finish(v)
+    to_list()
+    finish(begin())
+
+
+def slow_network():
+    """Squeeze the way between the app and adb, which is the phone's side of the video link."""
+    sh("ip link set lo mtu 1500", check=False)
+    to_list()
+    tap("Settings")
+    time.sleep(4)
+    v = begin()
+    stop = threading.Event()
+
+    def move():
+        i = 0
+        while not stop.is_set():
+            pc("scroll", x=0.5, y=0.5, dx=0, dy=-4 if i // 2 % 2 else 4)
+            i += 1
+            time.sleep(0.3)
+    threading.Thread(target=move, daemon=True).start()
+    base = [None]
+
+    def watch(name, seconds, since=0):
+        first = len(v.got)
+        t0 = time.time()
+        time.sleep(seconds)
+        got = [(at, *p) for at, p in list(zip(v.at, v.got))[first:] if p[0] == 2]
+        late = [at - ms / 1000 for at, _, _, ms, _ in got]
+        if base[0] is None:
+            base[0] = min(late)
+        late = [(x - base[0]) * 1000 for x in late]
+        gaps = [b[0] - a[0] for a, b in zip(got, got[1:])]
+        size = sum(len(p[4]) for p in got)
+        tail = sorted(x for x, p in zip(late, got) if p[0] - t0 > since) or [9999]
+        print(f"MEASURED {name}: {len(got) / seconds:.0f} pictures/s, {size * 8 / seconds / 1000:.0f} kbit/s, {sum(p[2] for p in got)} key frames, delay {tail[len(tail) // 2]:.0f} ms, at worst {tail[-1]:.0f}, longest gap {max(gaps, default=seconds) * 1000:.0f} ms", flush=True)
+        print("   by second:", [f"{sum(1 for p in got if i <= p[0] - t0 < i + 1)}/{max((round(x) for x, p in zip(late, got) if i <= p[0] - t0 < i + 1), default='-')}" for i in range(seconds)], flush=True)
+        return tail[len(tail) // 2], tail[-1], len(got) / seconds
+    try:
+        watch("free network", 8)
+        bad = []
+        for name, rule, most, least in (("3 Mbit/s", "delay 15ms rate 3mbit limit 200", 500, 8), ("1 Mbit/s", "delay 30ms rate 1mbit limit 200", 1000, 4), ("half a Mbit/s", "delay 50ms rate 500kbit limit 200", 2000, 1)):
+            said = sh(f"tc qdisc replace dev lo root netem {rule}", check=False)
+            on = sh("tc qdisc show dev lo", check=False)
+            assert "netem" in on, (said, on)
+            mid, worst, rate = watch(name, 25, since=5)
+            if mid > most or rate < least:
+                bad.append((name, mid, worst, rate))
+        sh("tc qdisc del dev lo root")
+        watch("just freed", 10)
+        mid, worst, rate = watch("free again", 10)
+        stop.set()
+        time.sleep(4)
+        off = differ(v.picture("28-after-slow"), screenshot())
+        print(f"   {off:.1f} of 255 away from the real screen")
+        assert not v.over, "it gave up"
+        assert mid < 300 and off < 6, (mid, off)
+        assert not bad, bad
+        ok("a slow network: little delay, and the picture recovers")
+    finally:
+        stop.set()
+        sh("tc qdisc del dev lo root", check=False)
+    finish(v)
+
+
+def network_gone():
+    to_list()
+    v = begin()
+    sh("svc wifi disable")
+    sh("svc data disable")
+    start = time.time()
+    ended(v, 45)
+    ok(f"losing every network ends it, after {time.time() - start:.0f} s")
+    while not d.q.empty():
+        d.q.get()
+    sh("svc wifi enable")
+    sh("svc data enable")
+    d.wait("reconnecting", lambda e: e["ev"] == "connected", 90)
+    time.sleep(3)
+    finish(begin())
+    ok("and a new session works once it is back")
+
+
+def unpaired():
+    global phone
+    to_list()
+    v = begin()
+    tap("Laptop")
+    tap("Unpair", scroll=4)
+    time.sleep(1)
+    tap("Unpair")
+    ended(v, 5)
+    pc("start", max=1600, fps=60)
+    time.sleep(3)
+    assert not seen("Continue"), "an unpaired computer could ask"
+    ok("unpairing on the phone ends it")
+    to_list_empty()
+    phone = pair(d, PORT)
+    time.sleep(2)
+    to_list()
+    v = begin()
+    d.send(cmd="unpair", id=phone)
+    ended(v, 5)
+    ok("unpairing on the computer ends it")
+    to_list_empty()
+    phone = pair(d, PORT)
+
+
+def to_list_empty():
+    front()
+    find("Looking for devices|Nearby")
+
+
+def restricted():
+    """What Android shows when a downloaded app wants touch, next to what our settings page says."""
+    op = sh(f"appops get {PKG} ACCESS_RESTRICTED_SETTINGS", check=False)
+    print("   restricted settings:", op)
+    texts = lambda: [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")]
+
+    def info():
+        sh(f"am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:{PKG}")
+        time.sleep(2)
+        dots = next((n for n in nodes() if n.get("content-desc") == "More options"), None)
+        if dots is None:
+            return ["no dots"]
+        x, y = middle(dots)
+        sh(f"input tap {x} {y}")
+        time.sleep(1)
+        return texts()
+    print("   app info before trying:", info())
+    shot("30-info-before")
+    sh("input keyevent BACK")
+    for name, action in (("touch", "android.settings.ACCESSIBILITY_SETTINGS"), ("notifications", "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")):
+        sh("input keyevent HOME")
+        sh(f"am start -W -a {action} --activity-clear-task")
+        time.sleep(2)
+        for _ in range(6):
+            if seen("Pairova"):
+                break
+            sh("input swipe 360 1200 360 600 250")
+            time.sleep(1)
+        print(f"   {name} list:", texts())
+        shot(f"31-{name}-list")
+        tap("Pairova")
+        time.sleep(2)
+        print(f"   {name}, then:", texts())
+        shot(f"32-{name}-then")
+        sh("input keyevent BACK")
+    print("   app info after trying:", info())
+    shot("33-info-after")
+    if seen("Allow restricted settings"):
+        tap("Allow restricted settings")
+        time.sleep(2)
+        print("   allowed:", texts(), sh(f"appops get {PKG} ACCESS_RESTRICTED_SETTINGS", check=False))
+        shot("34-allowed")
+        ok("our words for restricted settings match")
+    sh("input keyevent HOME")
+
+
+def more(d, phone):
+    """What happens less often. Each piece stands alone, so one that fails doesn't hide the others."""
+    adb("root")
+    time.sleep(3)
+    adb("wait-for-device")
+    failed = []
+
+    def attempt(f):
+        t = time.time()
+        try:
+            f()
+        except (Exception, SystemExit) as e:
+            failed.append(f.__name__)
+            print(f"FAIL {f.__name__}: {type(e).__name__} {e} at line {e.__traceback__ and [x.lineno for x in traceback.extract_tb(e.__traceback__)]}", flush=True)
+            shot(f"failed-{f.__name__}")
+            pc("stop")
+            sh("cmd statusbar collapse", check=False)
+            time.sleep(65)  # a request that was taken back means a rest
+            while not d.q.empty():
+                d.q.get()
+        print(f"   {f.__name__} took {time.time() - t:.0f} s", flush=True)
+    only = os.environ.get("ONLY", "").split()
+    if API >= 33 and (not only or "restricted" in only):
+        attempt(restricted)
+    reach()
+    to_list()
+    tap("Settings")
+    tap("Let paired computers control this phone", scroll=4)
+    touch_service(True)
+    for f in (ten_sessions, fingers, password, same_name, from_notification, phone_call, other_capture, slow_network, network_gone, unpaired):
+        if not only or f.__name__ in only:
+            attempt(f)
+    touch_service(False)
+    assert not failed, failed
+    ok("everything that happens less often")
+
+
+def install():
+    """The way a downloaded file arrives, which is when Android restricts some settings."""
+    if part == "more" and API >= 33:
+        adb("push", apk, "/data/local/tmp/pairova.apk")
+        said = sh("pm install -r --package-source 4 /data/local/tmp/pairova.apk", check=False)
+        if "Success" in said:
+            return
+        print("   no install as a downloaded file:", said[-300:])
+    adb("install", "-r", apk)
+
+
+def pair(pc, port):
+    """From the list on the phone. Returns the phone's ID."""
+    tap("Add by IP address", scroll=3)
+    find("Add a device by IP address")
+    x, y = middle(next(n for n in nodes() if n.get("class", "").endswith("EditText")))
+    sh(f"input tap {x} {y}")
+    time.sleep(1)
+    sh(f"input text 10.0.2.2:{port}")
+    tap("Connect")
+    c = pc.wait("pair code", lambda e: e["ev"] == "pair_code")
+    find(c["code"])
+    shot("4-pair")
+    tap("Codes match")
+    pc.send(cmd="pair_answer", id=c["id"], accept=True)
+    pc.wait("pairing", lambda e: e["ev"] == "pair_done" and e["ok"])
+    return c["id"]
+
+
+API = 0
 home = tempfile.mkdtemp()
 env = os.environ | {"HOME": home, "PAIROVA_CONFIG": home + "/c", "PAIROVA_PORT": PORT, "DBUS_SESSION_BUS_ADDRESS": "none", "PAIROVA_DEBUG": "1"}
 for v in ("DISPLAY", "WAYLAND_DISPLAY"):
     env.pop(v, None)
-pc = subprocess.Popen([binary, "daemon"], env=env)
+service = subprocess.Popen([binary, "daemon"], env=env)
 try:
     time.sleep(1.5)
     d = App(home + "/c/pairova.sock")
     d.wait("state", lambda e: e["ev"] == "state")
     d.send(cmd="rename", name="Laptop")
 
+    API = int(sh("getprop ro.build.version.sdk"))
+    print("Android API", API, flush=True)
     # Drawing in software is slow, so use fewer pixels. Dialogs about other apps would cover ours;
     # crashes and freezes of our own are looked for in the log at the end instead.
     sh("wm size 720x1600"); sh("wm density 280")
@@ -554,7 +1114,7 @@ try:
         if i > 3 and now < 5:
             break
         time.sleep(5)
-    adb("install", "-r", apk)
+    install()
     sh("logcat -c")
     sh(f"am start -W -n {PKG}/.MainActivity")
     find("Set up Pairova", 40)
@@ -563,46 +1123,34 @@ try:
     time.sleep(1.5)
     shot("2-permission")
     sh("input keyevent BACK")
-    for p in ("POST_NOTIFICATIONS", "NEARBY_WIFI_DEVICES"):
+    for p in ("POST_NOTIFICATIONS", "NEARBY_WIFI_DEVICES") if API >= 33 else ("ACCESS_FINE_LOCATION", "WRITE_EXTERNAL_STORAGE") if API < 30 else ("ACCESS_FINE_LOCATION",):
         sh(f"pm grant {PKG} android.permission.{p}")
     sh(f"dumpsys deviceidle whitelist +{PKG}")
-    sh(f"cmd notification allow_listener {PKG}/{PKG}.NotesService")
+    if API >= 28:
+        sh(f"cmd notification allow_listener {PKG}/{PKG}.NotesService")
+    else:
+        sh(f"settings put secure enabled_notification_listeners {PKG}/{PKG}.NotesService")
     # Come back the way people do, from another screen.
     sh("input keyevent HOME")
     time.sleep(2)
     sh(f"am start -W -n {PKG}/.MainActivity")
     find("Set up Pairova", 40)
-    seen = [n.get("text") for n in nodes() if n.get("text")]
-    assert "Allow" not in seen, seen
+    asks = [n.get("text") for n in nodes() if n.get("text")]
+    assert "Allow" not in asks, asks
     shot("2-allowed")
     ok("setup screen notices what was allowed")
     tap("Continue", scroll=4)
     find("Looking for devices|Nearby")  # it may already have found the laptop
     shot("3-devices")
 
-    tap("Add by IP address")
-    find("Add a device by IP address")
-    box = next(n for n in nodes() if n.get("class", "").endswith("EditText"))
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", box.get("bounds")))
-    sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
-    time.sleep(1)
-    sh(f"input text 10.0.2.2:{PORT}")
-    tap("Connect")
-    c = d.wait("pair code", lambda e: e["ev"] == "pair_code")
-    find(c["code"])
-    shot("4-pair")
-    ok("same code on both screens")
-    tap("Codes match")
-    phone = c["id"]
-    d.send(cmd="pair_answer", id=phone, accept=True)
-    d.wait("pairing", lambda e: e["ev"] == "pair_done" and e["ok"])
-    ok("paired")
+    phone = pair(d, PORT)
+    ok("same code on both screens, and paired")
     d.wait("battery", app("battery"))
     ok("battery level")
     find("Send files")
     shot("5-device")
 
-    if part != "screen":
+    if part in ("daily", "all"):
         # The emulator sits behind NAT, so the PC can't reach it. This covers the fallback too.
         folder = home + "/Trip photos"
         os.makedirs(folder + "/day 1")
@@ -617,9 +1165,11 @@ try:
         time.sleep(1)
         shot("6-received")
 
-        row = sh("content query --uri content://media/external/downloads --projection _id:_display_name")
+        where = "content://media/external/" + ("downloads" if API >= 29 else "file")
+        row = sh(f"content query --uri {where} --projection _id:_display_name")
         n = re.search(r"_id=(\d+), _display_name=pic", row)
-        sh(f"am start -W -n {PKG}/.ShareActivity -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/{n[1]}")
+        assert n, row[-500:]
+        sh(f"am start -W -n {PKG}/.ShareActivity -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM {where}/{n[1]}")
         t = d.wait("file from phone", lambda e: e["ev"] == "transfer" and not e["outgoing"] and e["status"] in ("done", "failed", "cancelled"), 60)
         assert t["status"] == "done", t
         assert open(t["path"] if os.path.isfile(t["path"]) else t["path"] + "/pic \u00fc.bin", "rb").read() == data
@@ -633,14 +1183,15 @@ try:
         assert e["text"] == "from the PC", e
         ok("clipboard both ways")
 
-        sh("cmd notification post -S bigtext -t 'Ada' note1 'Train leaves at 18:05'")
-        e = d.wait("notification", app("notify", "post"))
-        assert "Ada" in e["body"]["title"] and "18:05" in e["body"]["text"], e
-        ok("notification")
-        d.send(do="dismiss", id=phone, key=e["body"]["key"])
-        time.sleep(1.5)
-        assert "note1" not in sh("cmd notification list"), "still there"
-        ok("dismissed from the PC")
+        if API >= 29:  # older versions have no command for this
+            sh("cmd notification post -S bigtext -t 'Ada' note1 'Train leaves at 18:05'")
+            e = d.wait("notification", app("notify", "post"))
+            assert "Ada" in e["body"]["title"] and "18:05" in e["body"]["text"], e
+            ok("notification")
+            d.send(do="dismiss", id=phone, key=e["body"]["key"])
+            time.sleep(1.5)
+            assert "note1" not in sh("cmd notification list"), "still there"
+            ok("dismissed from the PC")
 
         d.send(cmd="app", id=phone, body={"k": "ring", "on": True})
         time.sleep(3)
@@ -677,8 +1228,10 @@ try:
     time.sleep(0.5)
     shot("9-settings")
 
-    if part != "daily":
+    if part in ("screen", "all"):
         screen_control(d, phone)
+    if part in ("more", "all"):
+        more(d, phone)
 
     # In the background with the screen off, for long enough to show up as CPU time.
     sh("cmd statusbar expand-notifications")
@@ -701,7 +1254,7 @@ try:
     assert t["status"] == "done", t
     ok("still reachable with the screen off")
     print(f"MEASURED {(b - a) * 10} ms of CPU in 60 s idle")
-    if part != "screen":
+    if part in ("daily", "all"):
         # Lose Wi-Fi. The phone falls back to its other network and has to find the PC again.
         while not d.q.empty():
             d.q.get()
@@ -709,7 +1262,7 @@ try:
         start = time.time()
         d.wait("reconnecting", lambda e: e["ev"] == "connected", 60)
         ok(f"reconnected by itself, {time.time() - start:.0f} s after losing Wi-Fi")
-    print("MEASURED", re.search(r"TOTAL PSS:.*", sh(f"dumpsys meminfo {PKG}"))[0])
+    print(f"MEASURED {meminfo()[:2]} MB in all and its own")
     crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)
     assert not crash, crash
     frozen = sh(f"logcat -d | grep 'ANR in {PKG}'", check=False)
@@ -721,4 +1274,4 @@ except Exception:
     details()
     raise
 finally:
-    pc.terminate()
+    service.terminate()

@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       run: { description: ID of the build run to test, required: true, type: string }
+      androids: { description: API levels, default: '["36"]', type: string }
+      parts: { description: Parts, default: '["daily", "screen", "more"]', type: string }
+      only: { description: Pieces of "more", type: string }
   workflow_call:
     inputs:
       run: { required: true, type: string }
@@ -18,7 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [daily, screen]
+        android: ${{ fromJSON(inputs.androids || '["36"]') }}
+        part: ${{ fromJSON(inputs.parts || '["daily", "screen", "more"]') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -38,10 +42,11 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y --no-install-recommends xvfb xdotool ffmpeg libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libfontconfig1 fonts-dejavu-core
           tar -C dist -xzf dist/*-linux-x86_64.tar.gz
       - name: Try the app on an emulator
-        timeout-minutes: 32
+        timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@v2
+        env: { ONLY: "${{ inputs.only }}" }
         with:
-          api-level: 36
+          api-level: ${{ matrix.android }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -49,7 +54,7 @@ jobs:
           disk-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: timeout 1500 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try ${{ matrix.part }}
+          script: timeout 2100 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try ${{ matrix.part }}
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: "try-phone-${{ matrix.part }}", path: try/* }
+        with: { name: "try-phone-${{ matrix.android }}-${{ matrix.part }}", path: try/* }

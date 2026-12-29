@@ -4,6 +4,7 @@ use crate::{
     frame,
     identity::{commit, direct_credentials, hex, id_of, pair_code, random, Identity},
     net::{self, Link},
+    screen,
     store::{clean_name, Paired, Store},
     tls::{self, Stream, Tls},
     transfer::{self, Fail},
@@ -47,11 +48,38 @@ pub struct Config {
 
 /// A running core. Dropping it shuts everything down.
 #[derive(Clone)]
-pub struct Handle(mpsc::UnboundedSender<Command>);
+pub struct Handle {
+    tx: mpsc::UnboundedSender<Command>,
+    screen: screen::Shared,
+}
 
 impl Handle {
     pub fn send(&self, c: Command) {
-        let _ = self.0.send(c);
+        let _ = self.tx.send(c);
+    }
+
+    /// Phone: let this device open one link to our screen. Replaces an earlier session.
+    pub fn screen_open(&self, id: &str) {
+        self.screen.open(id);
+    }
+
+    /// Phone: hand over a packet (see [`screen`](crate::screen)). Never waits. Returns 0 when queued, 1 when it
+    /// was dropped and only a key frame helps, 2 while nobody is connected and 3 when the session is over.
+    pub fn screen_push(&self, kind: u8, key: bool, ms: u32, data: &[u8]) -> u8 {
+        self.screen.push(kind, key, ms, data)
+    }
+
+    /// Phone: end the session and its link.
+    pub fn screen_close(&self) {
+        self.screen.close();
+    }
+
+    /// Computer: connect to the screen of a phone that said "started". Yields the raw bytes of its packets,
+    /// cut anywhere, and ends with the session. Dropping the receiver ends the session.
+    pub fn screen_view(&self, id: &str) -> mpsc::Receiver<Vec<u8>> {
+        let (to, rx) = mpsc::channel(2);
+        self.send(Command::ScreenView { id: id.into(), to });
+        rx
     }
 }
 
@@ -69,12 +97,13 @@ pub fn start(cfg: Config, emit: impl Fn(Event) + Send + Sync + 'static) -> io::R
         (listen(cfg.port)?, discovery::open(cfg.port)?)
     };
     let port = listener.local_addr()?.port();
-    let core = Arc::new(Core { me, tls, kind: cfg.kind, port, emit: Box::new(emit), store: Mutex::new(store), st: Default::default(), lost: Notify::new() });
+    let screen = screen::Shared::default();
+    let core = Arc::new(Core { me, tls, kind: cfg.kind, port, emit: Box::new(emit), store: Mutex::new(store), st: Default::default(), lost: Notify::new(), screen: screen.clone() });
     std::thread::Builder::new().name("pairova-core".into()).spawn(move || {
         rt.block_on(core.run(rx, listener, udp));
         rt.shutdown_background();
     })?;
-    Ok(Handle(tx))
+    Ok(Handle { tx, screen })
 }
 
 fn listen(port: u16) -> io::Result<TcpListener> {
@@ -108,6 +137,7 @@ struct Core {
     st: Mutex<State>,
     /// Told when a paired device drops off.
     lost: Notify,
+    screen: screen::Shared,
 }
 
 #[derive(Default)]
@@ -473,6 +503,14 @@ impl Core {
                     self.data(s, id, xfer);
                     return;
                 }
+                Wire::Screen {} if trusted && self.store().settings().screen => {
+                    drop(slot);
+                    net::for_screen(s.get_ref().0.get_ref());
+                    if self.screen.serve(s, &id).await {
+                        self.emit(Event::ScreenGone { id });
+                    }
+                    return;
+                }
                 _ => return,
             }
         }
@@ -600,6 +638,7 @@ impl Core {
             current
         };
         if current {
+            self.end_screen(&id);
             if self.st().pairing.remove(&id).is_some() {
                 self.emit(Event::PairDone { id: id.clone(), name: name.clone(), ok: false });
             }
@@ -657,6 +696,7 @@ impl Core {
             Wire::Unpair => {
                 self.store().remove(id);
                 self.st().peers.remove(id);
+                self.end_screen(id);
                 self.emit(Event::PairDone { id: id.into(), name, ok: false });
                 self.changed();
             }
@@ -882,6 +922,7 @@ impl Core {
                 self.store().remove(&id);
                 // Dropping the sender lets the queued message out, then closes the link.
                 self.st().peers.remove(&id);
+                self.end_screen(&id);
                 self.changed();
             }
             Command::Send { id, paths } => {
@@ -935,7 +976,15 @@ impl Core {
                 Some(kind) => self.report(id, kind, body),
                 None => self.broadcast(id, Wire::App { body }),
             },
+            Command::ScreenView { id, to } => {
+                tokio::spawn(self.clone().view_screen(id, to));
+            }
             Command::Settings { settings } => {
+                if !settings.screen {
+                    if let Some(id) = self.screen.close() {
+                        self.emit(Event::ScreenGone { id });
+                    }
+                }
                 self.store().set_settings(settings);
                 self.changed();
             }
@@ -964,6 +1013,39 @@ impl Core {
         for (pid, p) in &st.peers {
             if store.get(pid).is_some() && id.as_ref().is_none_or(|i| i == pid) {
                 let _ = p.tx.send(m.clone());
+            }
+        }
+    }
+
+    // ---- screen ----------------------------------------------------------------------------
+
+    fn end_screen(&self, id: &str) {
+        if self.screen.close_for(id) {
+            self.emit(Event::ScreenGone { id: id.into() });
+        }
+    }
+
+    /// Pass a phone's packets on as they come. If the app falls behind, so does the reading here, and the
+    /// phone starts to drop pictures.
+    async fn view_screen(self: Arc<Self>, id: String, to: mpsc::Sender<Vec<u8>>) {
+        let connect = async {
+            let (mut s, _) = self.route(&id, 0).await?;
+            net::for_screen(s.get_ref().0.get_ref());
+            frame::write(&mut s, &Wire::Screen {}).await.ok()?;
+            Some(s)
+        };
+        let mut s = tokio::select! {
+            s = connect => match s { Some(s) => s, None => return },
+            _ = to.closed() => return,
+        };
+        let mut buf = vec![0u8; 32 * 1024];
+        loop {
+            tokio::select! {
+                r = s.read(&mut buf) => match r {
+                    Ok(n) if n > 0 => if to.send(buf[..n].to_vec()).await.is_err() { return },
+                    _ => return,
+                },
+                _ = to.closed() => return,
             }
         }
     }

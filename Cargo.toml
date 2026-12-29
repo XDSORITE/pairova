@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/desktop", "crates/explorer", "crates/android"]
-default-members = ["crates/core", "crates/desktop"]
+members = ["crates/core", "crates/desktop", "crates/desktop/video", "crates/explorer", "crates/android"]
+default-members = ["crates/core", "crates/desktop", "crates/desktop/video"]
 
 [workspace.package]
 version = "0.1.1"
@@ -18,13 +18,22 @@ codegen-units = 1
 panic = "abort"
 strip = "symbols"
 
-# Hot paths (crypto, framing, file I/O) are worth the extra bytes.
+# Hot paths (crypto, framing, file I/O, video) are worth the extra bytes.
 [profile.release.package.ring]
 opt-level = 3
 [profile.release.package.rustls]
+opt-level = 3
+[profile.release.package.openh264-sys2]
+opt-level = 3
+[profile.release.package.pairova-video]
 opt-level = 3
 
 [profile.dev]
 debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
+# Too slow to watch otherwise.
+[profile.dev.package.openh264-sys2]
+opt-level = 3
+[profile.dev.package.pairova-video]
+opt-level = 2

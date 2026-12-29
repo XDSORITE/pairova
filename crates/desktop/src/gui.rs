@@ -32,12 +32,17 @@ fn send(v: Value) {
     }
 }
 
-pub fn run(args: Vec<String>) -> Result<(), String> {
+/// Call this before opening the first window.
+pub fn use_light_drawing() {
     // Drawing on the CPU uses far less memory than starting a graphics driver for a small window.
     if std::env::var_os("SLINT_BACKEND").is_none() {
         // SAFETY: nothing else is running yet.
         unsafe { std::env::set_var("SLINT_BACKEND", "winit-software") };
     }
+}
+
+pub fn run(args: Vec<String>) -> Result<(), String> {
+    use_light_drawing();
     let app = App::new().map_err(|e| format!("can't open a window: {e}"))?;
     #[cfg(target_os = "linux")]
     let _ = slint::set_xdg_app_id("pairova");
@@ -300,6 +305,7 @@ fn wire(app: &App) {
         toast(a, "Clipboard sent");
     }));
     app.on_ring(|id| send(json!({"cmd": "app", "id": id.as_str(), "body": {"k": "ring", "on": true}})));
+    app.on_screen(|id| drop(ipc::spawn_self(&["screen", id.as_str()])));
     app.on_join(with(|a, id| {
         send(json!({"cmd": "direct", "id": id.as_str()}));
         toast(a, "Joining. Turn on Direct link in Pairova on the phone first.");

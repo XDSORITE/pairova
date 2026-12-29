@@ -9,6 +9,7 @@ mod files;
 mod frame;
 mod identity;
 mod net;
+pub mod screen;
 mod store;
 mod tls;
 mod transfer;

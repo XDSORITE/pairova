@@ -127,6 +127,20 @@ assert u.FindWindowW(None, "Pairova"), "no window"
 ok("window")
 print(ps("Get-Process pairova | Select-Object Id,CPU,@{n='PrivateMB';e={[math]::Round($_.PrivateMemorySize64/1MB,1)}},@{n='WorkingSetMB';e={[math]::Round($_.WorkingSet64/1MB,1)}} | Format-Table | Out-String"))
 
+if not store:
+    # The second copy plays a phone that says yes but has no picture to show.
+    body = lambda op: lambda e: e["ev"] == "app" and e["body"].get("k") == "screen" and e["body"]["op"] == op
+    viewer = subprocess.Popen([exe, "screen", ca["id"]])
+    b.wait(body("start"))
+    b.send(cmd="app", id=cb["id"], body={"k": "screen", "op": "asking"})
+    time.sleep(2)
+    shot("viewer")
+    b.send(cmd="app", id=cb["id"], body={"k": "screen", "op": "started", "touch": True})
+    b.wait(body("stop"))
+    assert viewer.poll() is None, "the viewer crashed"
+    ok("viewer window")
+    viewer.kill()
+
 s = a.wait(is_("state"), 1) if not a.q.empty() else None
 a.send(cmd="state")
 s = a.wait(is_("state"))

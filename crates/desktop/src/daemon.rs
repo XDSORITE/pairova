@@ -1,7 +1,7 @@
 //! The background service: owns the core and connects it to the desktop.
 
 use crate::{human, ipc, sys};
-use pairova_core::{Command, Config, Event, Handle, Settings, PORT};
+use pairova_core::{Command, Config, Event, Handle, Kind, Settings, PORT};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -21,6 +21,8 @@ pub enum Act {
     OpenWindow,
     SendClipboard(Option<String>),
     PickFiles(String),
+    /// See and control a phone.
+    ViewScreen(String),
     Quit,
 }
 
@@ -44,12 +46,15 @@ pub struct Dev {
     pub id: String,
     pub name: String,
     pub online: bool,
+    pub phone: bool,
 }
 
 struct Client {
-    tx: UnboundedSender<String>,
+    tx: UnboundedSender<ipc::Out>,
     subscribed: bool,
     window: bool,
+    /// The phone whose screen it shows.
+    viewer: Option<String>,
 }
 
 struct Daemon {
@@ -165,7 +170,7 @@ impl Daemon {
 
     fn tell_clients(&self, line: &str) {
         for c in self.clients.values().filter(|c| c.subscribed) {
-            let _ = c.tx.send(line.into());
+            let _ = c.tx.send(line.to_string().into());
         }
     }
 
@@ -207,7 +212,7 @@ impl Daemon {
                 self.state = Some(line.clone());
                 self.settings = settings;
                 self.sys.watch_clipboard(self.settings.clipboard);
-                let devs: Vec<Dev> = devices.iter().filter(|d| d.paired).map(|d| Dev { id: d.id.clone(), name: d.name.clone(), online: d.online }).collect();
+                let devs: Vec<Dev> = devices.iter().filter(|d| d.paired).map(|d| Dev { id: d.id.clone(), name: d.name.clone(), online: d.online, phone: d.kind == Kind::Android }).collect();
                 if devs != self.devices {
                     self.devices = devs;
                     self.sys.tray(&self.devices).await;
@@ -268,7 +273,7 @@ impl Daemon {
                         Err(e) => format!("Couldn't join the direct link: {e}"),
                     };
                     for c in clients {
-                        let _ = c.send(json!({"ev": "error", "text": text}).to_string());
+                        let _ = c.send(json!({"ev": "error", "text": text}).to_string().into());
                     }
                 });
                 return; // keep the password out of client logs
@@ -370,10 +375,13 @@ impl Daemon {
     async fn on_client(&mut self, c: ipc::FromClient) -> bool {
         match c {
             ipc::FromClient::Open(n, tx) => {
-                self.clients.insert(n, Client { tx, subscribed: false, window: false });
+                self.clients.insert(n, Client { tx, subscribed: false, window: false, viewer: None });
             }
             ipc::FromClient::Closed(n) => {
-                self.clients.remove(&n);
+                // Also when the viewer was killed while the phone was still asking.
+                if let Some(id) = self.clients.remove(&n).and_then(|c| c.viewer) {
+                    self.app(Some(&id), json!({"k": "screen", "op": "stop"}));
+                }
             }
             ipc::FromClient::Line(n, v) => {
                 if v["cmd"].is_string() {
@@ -385,15 +393,29 @@ impl Daemon {
                 let id = v["id"].as_str().map(String::from);
                 match text(&v, "do") {
                     "subscribe" => {
+                        // One window per phone is enough.
+                        if let Some(id) = v["viewer"].as_str() {
+                            let other = self.clients.values().find(|c| c.viewer.as_deref() == Some(id));
+                            if let Some(o) = other {
+                                let _ = o.tx.send(r#"{"ev":"raise"}"#.to_string().into());
+                            }
+                            let taken = other.is_some();
+                            let Some(c) = self.clients.get_mut(&n) else { return false };
+                            if taken {
+                                let _ = c.tx.send(r#"{"ev":"taken"}"#.to_string().into());
+                                return false;
+                            }
+                            c.viewer = Some(id.into());
+                        }
                         let Some(c) = self.clients.get_mut(&n) else { return false };
                         c.subscribed = true;
                         c.window = v["window"] == true;
                         if let Some(s) = &self.state {
-                            let _ = c.tx.send(s.clone());
+                            let _ = c.tx.send(s.clone().into());
                         }
                         let notes = self.notes.iter().map(|(id, _, b)| (id, b));
                         for (id, body) in notes.chain(self.info.iter().map(|((id, _), b)| (id, b))) {
-                            let _ = c.tx.send(json!({"ev": "app", "id": id, "name": "", "body": body}).to_string());
+                            let _ = c.tx.send(json!({"ev": "app", "id": id, "name": "", "body": body}).to_string().into());
                         }
                         self.core.send(Command::State);
                     }
@@ -401,6 +423,12 @@ impl Daemon {
                         let paths = v["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect();
                         if let Some(id) = id {
                             self.queue(id, paths);
+                        }
+                    }
+                    // This connection now carries the picture. Closing it, from either end, ends the session.
+                    "screen" => {
+                        if let (Some(id), Some(c)) = (id, self.clients.get(&n)) {
+                            let _ = c.tx.send(ipc::Out::Raw(self.core.screen_view(&id)));
                         }
                     }
                     "clip" => self.on_act(Act::SendClipboard(id)).await,
@@ -460,6 +488,7 @@ impl Daemon {
             }
             Act::OpenWindow => self.open_window(),
             Act::PickFiles(id) => drop(ipc::spawn_self(&["gui", "--pick", &id])),
+            Act::ViewScreen(id) => drop(ipc::spawn_self(&["screen", &id])),
             Act::Quit => {}
         }
     }

@@ -1,0 +1,62 @@
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <brush> page: dark ? #121b2b : #ffffff;
+    out property <brush> side: dark ? #0c1422 : #edf2f8;
+    out property <brush> line: dark ? #263349 : #d5deea;
+    out property <brush> ink: dark ? #e9eff8 : #10233f;
+    out property <brush> soft: dark ? #9fb0c8 : #52647d;
+    out property <brush> blue: dark ? #6f95ff : #2456e6;
+    out property <brush> on-blue: dark ? #0c1422 : #ffffff;
+    out property <brush> amber: #ffb31a;
+    out property <brush> pick: dark ? #1c2a44 : #ffffff;
+    out property <brush> bad: dark ? #ff9a8f : #b3261e;
+}
+
+export component Label inherits Text {
+    color: Theme.ink;
+    font-size: 14px;
+    overflow: elide;
+}
+
+export component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 34px;
+    min-width: label.preferred-width + 28px;
+    border-radius: 8px;
+    border-width: primary ? 0 : 1px;
+    border-color: Theme.line;
+    opacity: enabled ? 1 : 0.45;
+    background: primary ? (touch.has-hover ? Theme.blue.darker(8%) : Theme.blue) : (touch.has-hover ? Theme.side : transparent);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: scope;
+    label := Text {
+        text: root.text;
+        color: root.primary ? Theme.on-blue : Theme.ink;
+        font-size: 14px;
+        font-weight: root.primary ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    scope := FocusScope {
+        enabled: root.enabled;
+        // Otherwise it swallows the first click.
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    if scope.has-focus: Rectangle {
+        x: -3px; y: -3px; width: root.width + 6px; height: root.height + 6px;
+        border-radius: 11px; border-width: 2px; border-color: Theme.amber;
+    }
+}

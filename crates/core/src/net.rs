@@ -104,6 +104,14 @@ pub fn tune(s: &TcpStream) {
     let _ = sock.set_tcp_user_timeout(Some(Duration::from_secs(20)));
 }
 
+/// For the link that carries a screen: data waiting in the system is delay, and a dead link must show soon.
+pub fn for_screen(s: &TcpStream) {
+    let sock = SockRef::from(s);
+    let _ = sock.set_tcp_keepalive(&TcpKeepalive::new().with_time(Duration::from_secs(10)).with_interval(Duration::from_secs(5)));
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let _ = sock.set_tcp_notsent_lowat(32 * 1024);
+}
+
 pub struct Route {
     pub stream: TcpStream,
     pub link: Link,

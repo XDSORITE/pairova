@@ -151,18 +151,15 @@ impl ksni::Tray for Tray {
         };
         let mut m = vec![item("Open Pairova", Box::new(|| Act::OpenWindow)), ksni::MenuItem::Separator];
         for d in self.devices.iter().filter(|d| d.online) {
-            let (a, b) = (d.id.clone(), d.id.clone());
-            m.push(
-                Submenu {
-                    label: d.name.replace('_', "__"),
-                    submenu: vec![
-                        item("Send files", Box::new(move || Act::PickFiles(a.clone()))),
-                        item("Send clipboard", Box::new(move || Act::SendClipboard(Some(b.clone())))),
-                    ],
-                    ..Default::default()
-                }
-                .into(),
-            );
+            let (a, b, c) = (d.id.clone(), d.id.clone(), d.id.clone());
+            let mut sub = vec![
+                item("Send files", Box::new(move || Act::PickFiles(a.clone()))),
+                item("Send clipboard", Box::new(move || Act::SendClipboard(Some(b.clone())))),
+            ];
+            if d.phone {
+                sub.push(item("Control phone", Box::new(move || Act::ViewScreen(c.clone()))));
+            }
+            m.push(Submenu { label: d.name.replace('_', "__"), submenu: sub, ..Default::default() }.into());
         }
         if self.devices.iter().any(|d| d.online) {
             m.push(ksni::MenuItem::Separator);

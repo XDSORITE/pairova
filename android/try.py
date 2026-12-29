@@ -1054,8 +1054,9 @@ def restricted():
     sh("input keyevent HOME")
 
 
-MORE = [fingers, password, same_name, from_notification, phone_call, other_capture, unpaired]
-LONG = [ten_sessions, slow_network, network_gone]
+MORE = [fingers, password, same_name, from_notification, phone_call, other_capture]
+LONG = [ten_sessions, slow_network]
+LINKS = [network_gone, unpaired]
 
 
 def more(d, phone):
@@ -1080,7 +1081,7 @@ def more(d, phone):
                 d.q.get()
         print(f"   {f.__name__} took {time.time() - t:.0f} s", flush=True)
     only = os.environ.get("ONLY", "").split()
-    pieces = [f for f in {"more": MORE, "long": LONG}.get(part, MORE + LONG) if not only or f.__name__ in only]
+    pieces = [f for f in {"more": MORE, "long": LONG, "daily": LINKS}.get(part, MORE + LONG + LINKS) if not only or f.__name__ in only]
     if API >= 33 and part == "long" and (not only or "restricted" in only):
         attempt(restricted)
     reach()
@@ -1260,7 +1261,7 @@ try:
 
     if part in ("screen", "all"):
         screen_control(d, phone)
-    if part in ("more", "long", "all"):
+    if part != "screen":
         more(d, phone)
 
     if part in ("daily", "all"):

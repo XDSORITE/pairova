@@ -58,7 +58,7 @@ def details():
         time.sleep(3)
         print(sh("cat $(ls -t /data/anr/* | head -1) | grep -A25 '\"main\"'", check=False))
     print(sh("dumpsys connectivity | grep -iE 'Active default|NetworkAgentInfo|DISCONNECTED|lost' | cut -c1-200 | head -20", check=False))
-    print(sh(f"logcat -d -t 1500 | grep -iE '{PKG}|AndroidRuntime|pairova|ANR in|MediaProjection|CCodec|MediaCodec' | tail -80", check=False), flush=True)
+    print(sh(f"logcat -d -t 1500 | grep -iE '{PKG}|AndroidRuntime|pairova|ANR in|MediaProjection|CCodec|MediaCodec' | grep -v CCodecConfig | tail -80", check=False), flush=True)
 
 
 def find(text, t=12):

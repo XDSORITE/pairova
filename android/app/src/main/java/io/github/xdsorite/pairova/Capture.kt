@@ -215,10 +215,8 @@ class Capture(
         setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
         setInteger(MediaFormat.KEY_PRIORITY, 0)
         setInteger(MediaFormat.KEY_LATENCY, 1)
-        if (Build.VERSION.SDK_INT >= 29) {
-            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
-        }
+        if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+        // Not KEY_PREPEND_HEADER_TO_SYNC_FRAMES: Android's own encoder then refuses to work. See [join].
     }
 
     private val output = object : MediaCodec.Callback() {

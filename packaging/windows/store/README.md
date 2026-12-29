@@ -13,7 +13,7 @@ Microsoft signs Store apps itself, so this version installs without the "unknown
 | Start at sign-in | Registry | Declared in the package. Switch it off in Task Manager > Startup apps |
 | Firewall | Local network only | Port 47110 only. A package can't limit a rule to the local network |
 | Settings | `%LOCALAPPDATA%\Pairova` | `%LOCALAPPDATA%\Packages\<name>\LocalState`, removed on uninstall |
-| Version | 0.1.0 | 1.1.0.0. The Store wants a first number above 0, so it is always one higher |
+| Version | 0.1.1 | 1.1.1.0. The Store wants a first number above 0, so it is always one higher |
 
 The two versions keep separate settings. Use one of them, not both.
 

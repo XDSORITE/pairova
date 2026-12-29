@@ -3203,7 +3203,7 @@ dependencies = [
 
 [[package]]
 name = "pairova"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fontique",
  "futures-util",
@@ -3227,7 +3227,7 @@ dependencies = [
 
 [[package]]
 name = "pairova-android"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jni 0.21.1",
  "pairova-core",
@@ -3236,7 +3236,7 @@ dependencies = [
 
 [[package]]
 name = "pairova-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "if-addrs",
  "libc",
@@ -3252,7 +3252,7 @@ dependencies = [
 
 [[package]]
 name = "pairova-explorer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",

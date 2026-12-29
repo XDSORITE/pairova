@@ -1,7 +1,7 @@
 ; Per-user installer, so it needs no administrator rights.
-; Build: iscc /DArch=x64|arm64 /DVersion=0.1.0 packaging\windows\pairova.iss
+; Build: iscc /DArch=x64|arm64 /DVersion=0.1.1 packaging\windows\pairova.iss
 #ifndef Version
-  #define Version "0.1.0"
+  #define Version "0.1.1"
 #endif
 #ifndef Arch
   #define Arch "x64"

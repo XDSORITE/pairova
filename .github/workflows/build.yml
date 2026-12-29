@@ -35,8 +35,7 @@ jobs:
         run: cargo test --workspace --exclude pairova-android
       - name: Notice network changes
         run: |
-          t=$(ls -t target/debug/deps/network-* | grep -v '\.d$' | head -1)
-          sudo "$t" --ignored
+          cargo test -p pairova-core --test network --config "target.'cfg(unix)'.runner='sudo'" -- --ignored
       - name: Build
         run: cargo build --release -p pairova
       - name: Package

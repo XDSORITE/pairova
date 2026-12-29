@@ -22,7 +22,7 @@ private const val AVC = MediaFormat.MIMETYPE_VIDEO_AVC
 
 /**
  * Turns the screen into H.264 and hands it to the core. It has one thread, which lives as long as
- * the session. A still screen produces no frames, so it costs next to nothing.
+ * the session. A still screen gives at most two tiny frames a second.
  */
 class Capture(
     c: Context,
@@ -212,8 +212,8 @@ class Capture(
         setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
         setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
         setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
-        // Sharpens the picture after movement stops. Android ends the repeats after a few frames.
-        setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
+        // Sharpens the picture after movement stops. Some phones keep repeating, so not too often.
+        setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000)
         setInteger(MediaFormat.KEY_PRIORITY, 0)
         setInteger(MediaFormat.KEY_LATENCY, 1)
         if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
@@ -302,9 +302,9 @@ class Capture(
 
     private val askKey = Runnable {
         runCatching { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) }
-        on.postDelayed(forceKey, 400)
+        on.postDelayed(forceKey, 700)
     }
 
-    /** The encoder only answers with the next change on the screen. If nothing moves, start it again. */
+    /** The encoder answers with its next frame. If there is none because nothing moves, start it again. */
     private val forceKey = Runnable { restart() }
 }

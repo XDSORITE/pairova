@@ -442,7 +442,8 @@ fn reshape(app: &Viewer, (w, h): (usize, usize)) {
     let all = win.size().to_logical(win.scale_factor());
     let long = aw.max(ah);
     let k = long / w.max(h) as f32;
-    win.set_size(LogicalSize::new(w as f32 * k + all.width - aw, h as f32 * k + all.height - ah));
+    // Not every desktop keeps to the smallest size from screen.slint, and then the buttons don't fit.
+    win.set_size(LogicalSize::new((w as f32 * k + all.width - aw).max(312.0), (h as f32 * k + all.height - ah).max(240.0)));
 }
 
 fn room(app: &Viewer) -> (u32, u32) {

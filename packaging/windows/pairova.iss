@@ -13,6 +13,11 @@ AppName=Pairova
 AppVersion={#Version}
 AppPublisher=XDSORITE
 AppPublisherURL=https://xdsorite.github.io/pairova/
+AppCopyright=Copyright (C) 2026 XDSORITE. GPL-3.0.
+VersionInfoVersion={#Version}
+VersionInfoProductName=Pairova
+VersionInfoDescription=Pairova Setup
+VersionInfoOriginalFileName=pairova-{#Version}-windows-{#Arch}-setup.exe
 AppSupportURL=https://github.com/XDSORITE/pairova/issues
 DefaultDirName={localappdata}\Programs\Pairova
 DisableProgramGroupPage=yes
@@ -58,6 +63,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""P
 Filename: "{app}\pairova.exe"; Description: "Open Pairova"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Pairova"" program=""{app}\pairova.exe"""; Verb: runas; Flags: shellexec runhidden waituntilterminated; RunOnceId: "firewall"; Tasks: firewall
 Filename: "{app}\pairova.exe"; Parameters: "quit"; Flags: runhidden waituntilterminated; RunOnceId: "quit"
 Filename: "{app}\pairova.exe"; Parameters: "remove"; Flags: runhidden waituntilterminated; RunOnceId: "menus"
 

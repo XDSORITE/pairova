@@ -14,6 +14,7 @@ $env:PAIROVA_CONFIG = $b; $env:PAIROVA_PORT = "47222"
 Start-Process $exe -ArgumentList daemon
 Remove-Item Env:PAIROVA_CONFIG, Env:PAIROVA_PORT
 Start-Sleep 3
+if (-not (Get-NetFirewallRule -DisplayName Pairova -ErrorAction SilentlyContinue)) { throw "no firewall rule" }
 
 python packaging/windows/try.py $exe $b $out.FullName
 if ($LASTEXITCODE) { throw "the two copies could not talk to each other" }
@@ -25,3 +26,4 @@ $un = (Get-ChildItem "$env:LOCALAPPDATA\Programs\Pairova\unins*.exe").FullName
 Start-Process $un -ArgumentList "/VERYSILENT" -Wait
 Start-Sleep 2
 if (Test-Path "HKCU:\Software\Classes\*\shell\Pairova") { throw "the menu was left behind" }
+if (Get-NetFirewallRule -DisplayName Pairova -ErrorAction SilentlyContinue) { throw "the firewall rule was left behind" }

@@ -1,0 +1,42 @@
+name: Defender scan
+
+# Scans the published Windows files with fresh Microsoft Defender definitions, to catch false alarms early.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/defender.yml"]
+  release:
+    types: [published]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $mp -SignatureUpdate | Out-Null
+          Get-MpComputerStatus | Format-List AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+
+          # A harmless standard test file must be caught, or a clean result would mean nothing.
+          $test = 'X5O!P%@AP[4\PZX54(P^)7CC)7}' + '$EICAR-STANDARD-ANTI' + 'VIRUS-TEST-FILE!$H+H*'
+          New-Item -ItemType Directory check | Out-Null
+          Set-Content check\test.txt $test -NoNewline -ErrorAction SilentlyContinue
+          & $mp -Scan -ScanType 3 -File "$pwd\check" -DisableRemediation
+          if ($LASTEXITCODE -ne 2) { throw "the scanner did not catch the test file (exit $LASTEXITCODE)" }
+          echo "PASS the scanner works"
+
+          $tag = gh release list -R $env:GITHUB_REPOSITORY -L 1 --json tagName -q '.[0].tagName'
+          gh release download $tag -R $env:GITHUB_REPOSITORY -p '*windows*' -D files
+          Get-ChildItem files -Filter *.zip | ForEach-Object { Expand-Archive $_ "files\$($_.BaseName)" }
+          & $mp -Scan -ScanType 3 -File "$pwd\files" -DisableRemediation
+          if ($LASTEXITCODE) { throw "Defender flagged a file in $tag" }
+          Get-ChildItem files -Recurse -Include *.exe | ForEach-Object { "PASS clean: $($_.Name) $((Get-FileHash $_).Hash)" }

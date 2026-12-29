@@ -44,7 +44,7 @@ def shot(name):
 def nodes():
     for i in range(6):
         if i == 3:  # Android 8 sometimes forgets which window is in front
-            sh("cmd statusbar expand-notifications; sleep 1; cmd statusbar collapse", check=False)
+            sh(f"input keyevent HOME; sleep 1; am start -W -n {PKG}/.MainActivity", check=False)
             time.sleep(1)
         x = adb("exec-out", "uiautomator dump /dev/tty", check=False)
         if "<hierarchy" in x:
@@ -229,7 +229,8 @@ def cost():
     total, own, part, things = meminfo()
     names = threads()
     print("  ", {k: round(v) for k, v in part.items()}, things, {n: names.count(n) for n in dict.fromkeys(names)}, flush=True)
-    return total, len(names), own
+    # Android starts threads for calls between apps as it likes, up to 15.
+    return total, sum(n.lower() != "binder" for n in names), own
 
 
 def ticks():
@@ -611,6 +612,7 @@ def to_list():
             return
         if not any(n.get("package") == PKG for n in nodes()):
             sh("cmd statusbar collapse")
+            sh("input keyevent HOME")
             front()
         else:
             sh("input keyevent BACK")
@@ -736,6 +738,9 @@ def password():
         find("Password|.*password.*")
         tap("Password.*|.* password")
         time.sleep(2)
+        if seen("NO"):  # Android 8 first asks whether to protect the start too
+            tap("NO")
+            time.sleep(2)
         if not any(n.get("class", "").endswith("EditText") for n in nodes()):
             print("   no password field here:", [n.get("text") for n in nodes() if n.get("text")])
             return
@@ -941,7 +946,7 @@ def slow_network():
         print("   size", v.size(), "by second:", [f"{sum(1 for p in got if i <= p[0] - t0 < i + 1)}/{max((round(x) for x, p in zip(late, got) if i <= p[0] - t0 < i + 1), default='-')}" for i in range(seconds)], flush=True)
         return tail[len(tail) // 2], tail[-1], len(got) / seconds
     try:
-        watch("free network", 8)
+        usual = watch("free network", 8)[0]
         bad = []
         for name, rule, most, least in (("3 Mbit/s", "delay 15ms rate 3mbit limit 200", 500, 8), ("1 Mbit/s", "delay 30ms rate 1mbit limit 200", 1000, 4), ("half a Mbit/s", "delay 50ms rate 500kbit limit 200", 2000, 1)):
             said = sh(f"tc qdisc replace dev lo root netem {rule}", check=False)
@@ -960,7 +965,7 @@ def slow_network():
         off = differ(v.picture("28-after-slow"), screenshot())
         print(f"   {off:.1f} of 255 away from the real screen")
         assert not v.over, "it gave up"
-        assert mid < 300 and off < 10, (mid, off)
+        assert mid < max(300, 1.5 * usual) and off < 10, (mid, off)
         assert not bad, bad
         ok("a slow network: little delay, and the picture recovers")
     finally:

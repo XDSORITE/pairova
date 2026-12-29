@@ -814,14 +814,14 @@ def from_notification():
     says("asking")
     time.sleep(1)
     shot("24-asks")
-    time.sleep(7)  # until it has moved up out of the way
+    if API > 30:
+        time.sleep(7)  # until it has moved up out of the way
     assert not seen("Continue"), "a window opened over what the person was doing"
-    sh("cmd statusbar expand-notifications")
-    time.sleep(3)
-    if not seen("Laptop wants to control this phone"):
-        sh("input tap 480 125")  # the test tool only reads the window that was touched last
-        time.sleep(1)
-    tap("Laptop wants to control this phone")
+        sh("cmd statusbar expand-notifications")
+        time.sleep(3)
+        tap("Laptop wants to control this phone")
+    else:
+        sh("input tap 300 115")  # the test tool can't read it there
     approve()
     v = Video(phone)
     v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
@@ -1272,6 +1272,8 @@ try:
         shot("8-touchpad")
         sh("input swipe 300 800 700 1000 300")
         sh("input keyevent BACK")
+        if seen("Esc"):
+            sh("input keyevent BACK")  # the first one only closed the keyboard
     find("Send files")
     sh("input keyevent BACK")
     find("Your devices")

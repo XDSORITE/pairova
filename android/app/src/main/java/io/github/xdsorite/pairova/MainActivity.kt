@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val draw = Runnable { redraw() }
     private var held = false
+    private var name: EditText? = null
+    private var changed = false
     private var dragging = false
     private val look = object : Runnable {
         override fun run() { Core.cmd("refresh"); main.postDelayed(this, 12_000) }
@@ -115,7 +117,11 @@ class MainActivity : Activity() {
     }
 
     /** Drawing makes new buttons, and one that is being pressed would lose its tap. */
-    private fun redraw() { if (held) main.postDelayed(draw, 100) else render() }
+    private fun redraw() {
+        if (held) main.postDelayed(draw, 100)
+        else if (name?.hasFocus() == true && !changed) pairDialog() // and it would undo what someone is typing
+        else render()
+    }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
@@ -129,6 +135,8 @@ class MainActivity : Activity() {
 
     private fun render() {
         if (dragging) return
+        name = null
+        changed = false
         page.removeAllViews()
         when (screen) {
             "" -> list()
@@ -310,12 +318,13 @@ class MainActivity : Activity() {
         page.put(card {
             put(label("This phone's name"))
             val e = EditText(context).apply { setText(Core.state.optString("name")); isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_DONE }
+            name = e
             put(e, 4)
             put(button("Rename") { Core.cmd("rename", "name" to e.text.toString()); Toast.makeText(context, "Renamed", Toast.LENGTH_SHORT).show() }, 8, wide = false)
             put(label("Address: ${Core.state.optString("addrs")}", 13f, R.color.soft), 10)
         }, 16)
         page.put(card {
-            fun opt(k: String, t: String, h: String) = put(option(t, h, s.optBoolean(k)) { Core.set(k, it) }, 8)
+            fun opt(k: String, t: String, h: String) = put(option(t, h, s.optBoolean(k)) { changed = true; Core.set(k, it) }, 8)
             opt("clipboard", "Receive clipboard", "Text copied on your computers appears here. To send this phone's clipboard, use the button in the notification.")
             opt("auto_accept", "Accept files automatically", "Files from paired devices go straight to Download/Pairova.")
             opt("notifications", "Share notifications", "Shows this phone's notifications on your computers.")
@@ -340,6 +349,7 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             return render()
         }
+        changed = true
         Core.set("screen", on)
     }
 

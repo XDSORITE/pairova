@@ -4,7 +4,7 @@ fn main() {
 
     // For the video decoder, see video/build.rs. Cargo doesn't pass this on by itself.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo:rustc-link-arg=-Wl,-Bstatic,-lstdc++,-Bdynamic");
+        println!("cargo:rustc-link-arg=-Wl,-Bstatic,-lstdc++,-lgcc,-Bdynamic");
     }
 
     #[cfg(windows)]

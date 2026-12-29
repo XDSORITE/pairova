@@ -114,6 +114,35 @@ fn a_new_name_reaches_connected_devices() {
 }
 
 #[test]
+fn unchanged_reports_are_not_sent_again() {
+    let (a, b) = pair();
+    let battery = |level: u32| a.h.send(Command::App { id: None, body: serde_json::json!({"k": "battery", "level": level}) });
+    let level = |want: u32| move |e: &Event| matches!(e, Event::App { body, .. } if body["level"] == want);
+    battery(80);
+    b.wait(level(80));
+    battery(80);
+    assert!(b.quiet(level(80), 300), "the same report came twice");
+    battery(79);
+    b.wait(level(79));
+    battery(80);
+    b.wait(level(80));
+    // Whoever sends a media command gets an answer, even when it changed nothing.
+    let media = || a.h.send(Command::App { id: None, body: serde_json::json!({"k": "media", "op": "state", "volume": 50}) });
+    let state = |e: &Event| matches!(e, Event::App { body, .. } if body["op"] == "state");
+    media();
+    b.wait(state);
+    b.h.send(Command::App { id: None, body: serde_json::json!({"k": "media", "op": "volume", "level": 50}) });
+    a.wait(|e| matches!(e, Event::App { body, .. } if body["op"] == "volume"));
+    media();
+    b.wait(state);
+    // Anything that isn't a report has to arrive every time.
+    for _ in 0..2 {
+        a.h.send(Command::App { id: None, body: serde_json::json!({"k": "ring", "on": true}) });
+        b.wait(|e| matches!(e, Event::App { body, .. } if body["k"] == "ring"));
+    }
+}
+
+#[test]
 fn pressing_pair_twice_changes_nothing() {
     for _ in 0..5 {
         let (a, b) = (Dev::new("Laptop"), Dev::new("Phone"));

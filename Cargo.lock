@@ -3239,6 +3239,7 @@ name = "pairova-core"
 version = "0.1.0"
 dependencies = [
  "if-addrs",
+ "libc",
  "rcgen",
  "ring",
  "serde",

@@ -6,7 +6,7 @@
 
 use crate::identity::{fingerprint, Identity};
 use std::{io, sync::Arc};
-use tokio::net::TcpStream;
+use tokio::{io::BufReader, net::TcpStream};
 use tokio_rustls::rustls::{
     self,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -17,7 +17,33 @@ use tokio_rustls::rustls::{
 };
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
-pub type Stream = tokio_rustls::TlsStream<TcpStream>;
+/// rustls asks the network for one 16 KB record at a time. The buffer turns that into a few big
+/// reads. Links that only carry small messages never touch most of it.
+pub type Stream = tokio_rustls::TlsStream<BufReader<TcpStream>>;
+const READ: usize = 128 * 1024;
+
+/// All of these are safe. The order is by speed on this processor.
+// ring keeps the binary small and is fast on phones without a C toolchain.
+#[allow(deprecated)]
+fn provider() -> CryptoProvider {
+    use ring::cipher_suite::{TLS13_AES_128_GCM_SHA256 as AES128, TLS13_AES_256_GCM_SHA384 as AES256, TLS13_CHACHA20_POLY1305_SHA256 as CHACHA};
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    let aes = std::arch::is_x86_feature_detected!("aes");
+    #[cfg(target_arch = "aarch64")]
+    let aes = std::arch::is_aarch64_feature_detected!("aes");
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
+    let aes = false;
+    let cipher_suites = if aes { vec![AES128, AES256, CHACHA] } else { vec![CHACHA, AES128, AES256] };
+    CryptoProvider { cipher_suites, ..ring::default_provider() }
+}
+
+/// For connections that carry files: hand the network bigger pieces.
+pub fn for_files(s: &mut Stream) {
+    match s {
+        tokio_rustls::TlsStream::Client(c) => c.get_mut().1.set_buffer_limit(Some(256 * 1024)),
+        tokio_rustls::TlsStream::Server(c) => c.get_mut().1.set_buffer_limit(Some(256 * 1024)),
+    }
+}
 
 #[derive(Debug)]
 struct AnyCert(Arc<CryptoProvider>);
@@ -81,10 +107,8 @@ pub struct Tls {
 }
 
 impl Tls {
-    // ring keeps the binary small and is fast on phones without a C toolchain.
-    #[allow(deprecated)]
     pub fn new(me: &Identity) -> Result<Self, Error> {
-        let provider = Arc::new(ring::default_provider());
+        let provider = Arc::new(provider());
         let any = Arc::new(AnyCert(provider.clone()));
         let cert = vec![CertificateDer::from(me.cert.clone())];
         let key = || PrivatePkcs8KeyDer::from(me.key.clone()).into();
@@ -106,14 +130,14 @@ impl Tls {
     }
 
     pub async fn accept(&self, s: TcpStream) -> io::Result<(Stream, String)> {
-        let t: Stream = self.acceptor.accept(s).await?.into();
+        let t: Stream = self.acceptor.accept(BufReader::with_capacity(READ, s)).await?.into();
         let fp = peer(&t)?;
         Ok((t, fp))
     }
 
     pub async fn connect(&self, s: TcpStream) -> io::Result<(Stream, String)> {
         let name = ServerName::try_from("pairova.local").expect("valid name");
-        let t: Stream = self.connector.connect(name, s).await?.into();
+        let t: Stream = self.connector.connect(name, BufReader::with_capacity(READ, s)).await?.into();
         let fp = peer(&t)?;
         Ok((t, fp))
     }

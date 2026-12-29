@@ -33,6 +33,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace --exclude pairova-android
+      - name: Notice network changes
+        run: |
+          t=$(ls -t target/debug/deps/network-* | grep -v '\.d$' | head -1)
+          sudo "$t" --ignored
       - name: Build
         run: cargo build --release -p pairova
       - name: Package
@@ -73,6 +77,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace --exclude pairova-android
+      - name: Notice network changes
+        run: cargo test -p pairova-core --test network -- --ignored
       - name: Build
         run: cargo build --release -p pairova -p pairova-explorer
       - name: Package

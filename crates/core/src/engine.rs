@@ -7,6 +7,7 @@ use crate::{
     store::{clean_name, Paired, Store},
     tls::{self, Stream, Tls},
     transfer::{self, Fail},
+    watch::Watch,
     wire::{Command, DeviceView, Event, FdItem, Kind, TransferView, Wire},
 };
 use std::{
@@ -147,6 +148,8 @@ struct Peer {
     addrs: Vec<String>,
     exporter: [u8; 32],
     fp: String,
+    /// The last battery and media report it got from us.
+    told: HashMap<&'static str, serde_json::Value>,
 }
 
 struct Pairing {
@@ -261,10 +264,13 @@ impl Core {
         self.st().burst = 4;
         self.changed();
         let mut next_beacon = Instant::now();
-        let mut next_check = Instant::now() + Duration::from_secs(10);
+        let mut watch = Watch::new();
+        // The system tells us about new addresses. The slow check is only there in case it forgets.
+        let every = Duration::from_secs(if watch.works() { 600 } else { 10 });
+        let mut next_check = Instant::now() + every;
         let mut buf = [0u8; 1024];
         loop {
-            // Android tells us about network changes, so it never needs the 10 second check.
+            // Android tells us about network changes, so it never needs to check.
             let wake = if mobile { next_beacon } else { next_beacon.min(next_check) };
             tokio::select! {
                 c = rx.recv() => {
@@ -279,15 +285,18 @@ impl Core {
                 Ok((s, from)) = tcp.accept() => { tokio::spawn(self.clone().inbound(s, from)); }
                 // A link just broke. Look for that device now, not at the next slow beacon.
                 _ = self.lost.notified() => next_beacon = next_beacon.min(Instant::now() + Duration::from_millis(500)),
+                // Addresses change in bursts when a network comes up. Look once it settles.
+                _ = watch.changed() => next_check = Instant::now() + Duration::from_millis(500),
                 Ok((n, from)) = udp.recv_from(&mut buf) => self.beacon(&udp, &buf[..n], from).await,
                 _ = sleep_until(wake.into()) => {
                     let now = Instant::now();
                     if !mobile && now >= next_check {
-                        next_check = now + Duration::from_secs(10);
+                        next_check = now + every;
                         let cur = net::local_addrs();
                         if cur != nets {
                             nets = cur;
                             self.refresh(&udp);
+                            self.changed(); // the window shows our addresses
                             next_beacon = now;
                         }
                     }
@@ -534,6 +543,7 @@ impl Core {
                 addrs: addrs.clone(),
                 exporter,
                 fp: fp.clone(),
+                told: HashMap::new(),
             };
             st.peers.insert(id.clone(), peer);
             conn
@@ -616,6 +626,17 @@ impl Core {
         self.st().peers.get(id).is_some_and(|p| p.tx.send(m).is_ok())
     }
 
+    /// Send a report to whoever doesn't have it yet. Repeats would wake a sleeping phone for nothing.
+    fn report(&self, id: Option<String>, kind: &'static str, body: serde_json::Value) {
+        let (mut st, store) = (self.st(), self.store());
+        for (pid, p) in st.peers.iter_mut().filter(|(pid, _)| id.as_ref().is_none_or(|i| i == *pid)) {
+            if store.get(pid).is_some() && p.told.get(kind) != Some(&body) {
+                p.told.insert(kind, body.clone());
+                let _ = p.tx.send(Wire::App { body: body.clone() });
+            }
+        }
+    }
+
     fn name_of(&self, id: &str) -> String {
         if let Some(p) = self.st().peers.get(id) {
             return p.name.clone();
@@ -659,7 +680,15 @@ impl Core {
                     self.emit(Event::Clip { id: id.into(), name, text });
                 }
             }
-            Wire::App { body } => self.emit(Event::App { id: id.into(), name, body }),
+            Wire::App { body } => {
+                // After a media command, answer with the outcome even if nothing changed.
+                if body["k"] == "media" && report(&body).is_none() {
+                    if let Some(p) = self.st().peers.get_mut(id) {
+                        p.told.remove("media");
+                    }
+                }
+                self.emit(Event::App { id: id.into(), name, body });
+            }
             Wire::Offer { xfer, label, count, bytes } => self.on_offer(id, name, xfer, label, count, bytes),
             Wire::Accept { xfer } => {
                 let mut st = self.st();
@@ -902,7 +931,10 @@ impl Core {
                 drop(st);
                 self.broadcast(id, Wire::Clip { text });
             }
-            Command::App { id, body } => self.broadcast(id, Wire::App { body }),
+            Command::App { id, body } => match report(&body) {
+                Some(kind) => self.report(id, kind, body),
+                None => self.broadcast(id, Wire::App { body }),
+            },
             Command::Settings { settings } => {
                 self.store().set_settings(settings);
                 self.changed();
@@ -1130,7 +1162,7 @@ impl Core {
         }
         i.round += 1;
         let (sink, done, count, bytes, me) = (i.sink.clone(), i.done.clone(), i.count, i.bytes, self.clone());
-        let local = s.get_ref().0.local_addr().map(|a| a.ip().to_canonical());
+        let local = s.get_ref().0.get_ref().local_addr().map(|a| a.ip().to_canonical());
         let link = local.ok().and_then(|ip| net::interfaces().into_iter().find(|i| i.ip == ip)).map_or("Local network", |i| i.link.label());
         let x = xfer.clone();
         let task = tokio::spawn(async move {
@@ -1279,4 +1311,13 @@ fn from_fds(items: Vec<FdItem>) -> Vec<Item> {
 #[cfg(not(unix))]
 fn from_fds(_: Vec<FdItem>) -> Vec<Item> {
     Vec::new()
+}
+
+/// Messages that describe how things are now, so only the newest one counts.
+fn report(body: &serde_json::Value) -> Option<&'static str> {
+    match (body["k"].as_str()?, body["op"].as_str()) {
+        ("battery", _) => Some("battery"),
+        ("media", Some("state")) => Some("media"),
+        _ => None,
+    }
 }

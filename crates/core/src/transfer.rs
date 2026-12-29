@@ -45,7 +45,8 @@ async fn patient<T>(f: impl std::future::Future<Output = io::Result<T>>) -> Resu
     timeout(STALL, f).await.map_err(|_| Fail::Net("The other device stopped responding".into()))?.map_err(Fail::from)
 }
 
-pub async fn send(stream: Stream, items: Arc<Vec<Item>>, done: Arc<AtomicU64>) -> Result<(), Fail> {
+pub async fn send(mut stream: Stream, items: Arc<Vec<Item>>, done: Arc<AtomicU64>) -> Result<(), Fail> {
+    crate::tls::for_files(&mut stream);
     let (mut rd, mut wr) = tokio::io::split(stream);
     done.store(0, Relaxed);
     let mut start = 0;

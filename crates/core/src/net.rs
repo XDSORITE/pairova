@@ -95,7 +95,9 @@ fn link_of(local: IpAddr) -> Link {
 /// Notice dead links without waking a phone's radio more than necessary.
 pub fn tune(s: &TcpStream) {
     let _ = s.set_nodelay(true);
-    let ka = TcpKeepalive::new().with_time(Duration::from_secs(120)).with_interval(Duration::from_secs(15));
+    // Computers do the asking. A phone that asks too would only wake itself up more often.
+    let quiet = if cfg!(target_os = "android") { 900 } else { 240 };
+    let ka = TcpKeepalive::new().with_time(Duration::from_secs(quiet)).with_interval(Duration::from_secs(15));
     let sock = SockRef::from(s);
     let _ = sock.set_tcp_keepalive(&ka);
     #[cfg(any(target_os = "linux", target_os = "android"))]

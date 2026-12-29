@@ -12,6 +12,7 @@ mod net;
 mod store;
 mod tls;
 mod transfer;
+mod watch;
 mod wire;
 
 pub use engine::{start, Config, Handle};

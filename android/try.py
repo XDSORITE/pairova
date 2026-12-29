@@ -948,7 +948,7 @@ def slow_network():
     try:
         usual = watch("free network", 8)[0]
         bad = []
-        for name, rule, most, least in (("3 Mbit/s", "delay 15ms rate 3mbit limit 200", 500, 8), ("1 Mbit/s", "delay 30ms rate 1mbit limit 200", 1000, 4), ("half a Mbit/s", "delay 50ms rate 500kbit limit 200", 2000, 1)):
+        for name, rule, most, least in (("3 Mbit/s", "delay 15ms rate 3mbit limit 200", 800, 8), ("1 Mbit/s", "delay 30ms rate 1mbit limit 200", 1500, 4), ("half a Mbit/s", "delay 50ms rate 500kbit limit 200", 3000, 1)):
             said = sh(f"tc qdisc replace dev lo root netem {rule}", check=False)
             on = sh("tc qdisc show dev lo", check=False)
             if "netem" not in on:

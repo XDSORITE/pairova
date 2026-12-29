@@ -1129,6 +1129,8 @@ def install():
 def pair(pc, port):
     """From the list on the phone. Returns the phone's ID."""
     tap("Add by IP address", scroll=3)
+    if not seen("Add a device by IP address"):
+        tap("Add by IP address")  # it moves when a device turns up nearby
     find("Add a device by IP address")
     x, y = middle(next(n for n in nodes() if n.get("class", "").endswith("EditText")))
     sh(f"input tap {x} {y}")

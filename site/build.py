@@ -11,7 +11,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "dist", "site")
-V = sys.argv[1] if len(sys.argv) > 1 else "0.1.0"
+V = sys.argv[1] if len(sys.argv) > 1 else "0.1.1"
 DAY = sys.argv[2] if len(sys.argv) > 2 else datetime.date.today().isoformat()
 REPO = "https://github.com/XDSORITE/pairova"
 URL = "https://xdsorite.github.io/pairova/"

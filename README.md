@@ -13,17 +13,17 @@ Pairova links your computers and phone directly. There is no account and no serv
 
 ## Download
 
-This is version 0.1.0, a pre-release. The main features work, and some still need testing on more hardware (see [What is tested](#what-is-tested)).
+This is version 0.1.1, a pre-release. The main features work, and some still need testing on more hardware (see [What is tested](#what-is-tested)).
 
 | System | Download |
 | --- | --- |
-| Windows 10 and 11 | [Installer](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-windows-x64-setup.exe) or [portable zip](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-windows-x64.zip) |
-| Windows on ARM | [Installer](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-windows-arm64-setup.exe) or [portable zip](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-windows-arm64.zip) |
-| Ubuntu, Debian, Mint, Pop!_OS | [.deb](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-amd64.deb) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-arm64.deb)) |
-| Fedora, openSUSE | [.rpm](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-x86_64.rpm) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-aarch64.rpm)) |
-| Arch, Manjaro | [.pkg.tar.zst](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-x86_64.pkg.tar.zst) |
-| Other Linux (glibc 2.35 or newer) | [.tar.gz](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-x86_64.tar.gz) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-linux-aarch64.tar.gz)) |
-| Android 8 and newer | [.apk](https://github.com/XDSORITE/pairova/releases/download/v0.1.0/pairova-0.1.0-android.apk) |
+| Windows 10 and 11 | [Installer](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-windows-x64-setup.exe) or [portable zip](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-windows-x64.zip) |
+| Windows on ARM | [Installer](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-windows-arm64-setup.exe) or [portable zip](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-windows-arm64.zip) |
+| Ubuntu, Debian, Mint, Pop!_OS | [.deb](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-linux-amd64.deb) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-linux-arm64.deb)) |
+| Fedora, openSUSE | [.rpm](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-linux-x86_64.rpm) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-linux-aarch64.rpm)) |
+| Arch, Manjaro | [.pkg.tar.zst](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-linux-x86_64.pkg.tar.zst) |
+| Other Linux (glibc 2.35 or newer) | [.tar.gz](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-linux-x86_64.tar.gz) ([ARM](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-linux-aarch64.tar.gz)) |
+| Android 8 and newer | [.apk](https://github.com/XDSORITE/pairova/releases/download/v0.1.1/pairova-0.1.1-android.apk) |
 
 The Windows files are not signed yet, so Windows may warn about an unknown publisher. Choose **More info**, then **Run anyway**. You can check any file against `SHA256SUMS` in the release, or with `gh attestation verify FILE --repo XDSORITE/pairova`.
 

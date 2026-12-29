@@ -9,7 +9,7 @@
 
 ![The Pairova window, connected to a phone](site/static/window.png)
 
-Pairova links your computers and phone directly. There is no account and no server, and every connection is encrypted.
+Pairova links your computers and phone directly. There is no account and no server, and every connection is encrypted. The only thing it ever gets from the internet is a video decoder, and it asks first (see [Privacy](#privacy)).
 
 ## Download
 
@@ -52,8 +52,17 @@ The background service uses little memory because the window is a separate progr
 pairova devices                 # paired devices and whether they are connected
 pairova send photo.jpg Trip/    # send files and folders
 pairova clip                    # send the clipboard
+pairova decoder install         # download the video decoder without being asked
 pairova setup                   # add file manager menus (packages do this for you)
 ```
+
+## Privacy
+
+Pairova sends your data only to devices you paired. It has no servers, collects nothing and doesn't check for updates.
+
+There is one download. Showing a phone's screen on a computer needs the OpenH264 video decoder. The first time you use that, Pairova asks, and then gets the file (about 0.6 MB) from Cisco's server. Like any server, Cisco's sees your IP address and which file was fetched. Pairova only keeps and uses the exact file it knows. You can remove it in Settings. If you never show a phone's screen, nothing is downloaded.
+
+OpenH264 Video Codec provided by Cisco Systems, Inc. Its licence is in [NOTICE](NOTICE) and in Pairova's settings. It covers personal use.
 
 ## If devices don't see each other
 

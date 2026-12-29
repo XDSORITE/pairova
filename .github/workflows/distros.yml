@@ -50,6 +50,8 @@ jobs:
           test -S /tmp/a/pairova.sock
           kill -0 $pid
           echo "PASS service runs"
+          pairova decoder install
+          echo "PASS video decoder works"
           kill $pid
           sh -c "$REMOVE"
           ! command -v pairova

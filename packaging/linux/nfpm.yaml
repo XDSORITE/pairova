@@ -33,9 +33,10 @@ contents:
 overrides:
   deb:
     depends: [libc6]
-    recommends: [xdg-utils, python3-nautilus]
+    # The video decoder that people can download needs the C++ library.
+    recommends: [xdg-utils, python3-nautilus, libstdc++6]
   rpm:
     depends: [glibc]
-    recommends: [xdg-utils, nautilus-python]
+    recommends: [xdg-utils, nautilus-python, "libstdc++.so.6()(64bit)"]
   archlinux:
     depends: [glibc]

@@ -307,7 +307,7 @@ class Capture(
     private fun tooSlow(us: Long): Boolean {
         val age = System.nanoTime() / 1000 - us
         quickest = minOf(quickest, age)
-        if (age - quickest < 400_000 || shrink < 0.5f) {
+        if (age - quickest < 400_000 || shrink < 0.6f) {
             lateAt = 0
             return false
         }

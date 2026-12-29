@@ -28,7 +28,7 @@ object Setup {
     private val storage = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
 
     /** Android only offers the way out after it has refused once. */
-    const val RESTRICTED = "If Android denies this to Pairova, open App info after that, tap the three dots, choose Allow restricted settings and try again."
+    const val RESTRICTED = "If Android denies this or shows it in grey, tap it once anyway. Then open App info, tap the three dots, choose Allow restricted settings and try again."
 
     val needs: List<Need> = buildList {
         add(Need("Show notifications", "Keeps a small Pairova notification in place with a Send clipboard button, and tells you when files arrive.",

@@ -1,0 +1,89 @@
+import { Theme, Label, Action } from "parts.slint";
+
+// A phone's screen. Rust sets the picture's size, so that it matches the pixels exactly.
+export component Viewer inherits Window {
+    icon: @image-url("../../../assets/pairova-64.png");
+    title: window-title;
+    in property <string> window-title;
+    preferred-width: 352px; preferred-height: 768px;
+    min-width: 312px; min-height: 240px;
+    background: Theme.side;
+    default-font-size: 14px;
+
+    in property <image> picture;
+    in property <length> pic-width;
+    in property <length> pic-height;
+    in property <bool> live;
+    /// The phone takes touches and keys.
+    in property <bool> touch;
+    in property <string> message;
+    in property <string> hint;
+    in property <bool> again;
+    out property <length> area-width: area.width;
+    out property <length> area-height: area.height;
+
+    callback resized;
+    callback pointer(string, float, float);
+    callback wheel(float, float, float, float);
+    callback typed(KeyEvent) -> bool;
+    callback key(string);
+    callback stop;
+    callback retry;
+
+    forward-focus: keys;
+
+    VerticalLayout {
+        area := Rectangle {
+            vertical-stretch: 1;
+            background: root.live ? #000000 : Theme.page;
+            clip: true;
+            changed width => { root.resized(); }
+            changed height => { root.resized(); }
+            keys := FocusScope {
+                key-pressed(e) => { root.typed(e) ? accept : reject }
+            }
+            if root.live: Image {
+                source: root.picture;
+                width: root.pic-width; height: root.pic-height;
+                image-fit: fill;
+                accessible-role: image;
+                accessible-label: "The phone's screen";
+                area-touch := TouchArea {
+                    pointer-event(e) => {
+                        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                            root.key("back");
+                        } else if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                            keys.focus();
+                            root.pointer("down", self.mouse-x / self.width, self.mouse-y / self.height);
+                        } else if (e.kind == PointerEventKind.move) {
+                            if (self.pressed) { root.pointer("move", self.mouse-x / self.width, self.mouse-y / self.height); }
+                        } else if (e.button == PointerEventButton.left || e.kind == PointerEventKind.cancel) {
+                            root.pointer("up", self.mouse-x / self.width, self.mouse-y / self.height);
+                        }
+                    }
+                    scroll-event(e) => {
+                        root.wheel(self.mouse-x / self.width, self.mouse-y / self.height, e.delta-x / 1px, e.delta-y / 1px);
+                        accept
+                    }
+                }
+            }
+            if !root.live: VerticalLayout {
+                alignment: center; padding: 24px; spacing: 10px;
+                Label { text: root.message; font-size: 18px; font-weight: 600; wrap: word-wrap; horizontal-alignment: center; accessible-role: text; }
+                if root.hint != "": Label { text: root.hint; color: Theme.soft; wrap: word-wrap; horizontal-alignment: center; }
+                if root.again: HorizontalLayout { alignment: center; Action { primary: true; text: "Try again"; clicked => { root.retry(); } } }
+            }
+        }
+        if root.live && !root.touch: VerticalLayout {
+            padding: 10px; padding-bottom: 0px;
+            Label { text: "View only. To control it, turn on Pairova under Accessibility on the phone."; font-size: 12px; color: Theme.soft; wrap: word-wrap; horizontal-alignment: center; }
+        }
+        HorizontalLayout {
+            padding: 8px; spacing: 6px; alignment: center;
+            Action { text: "Back"; enabled: root.live && root.touch; clicked => { root.key("back"); } }
+            Action { text: "Home"; enabled: root.live && root.touch; clicked => { root.key("home"); } }
+            Action { text: "Recents"; enabled: root.live && root.touch; clicked => { root.key("recents"); } }
+            Action { text: "Stop"; clicked => { root.stop(); } }
+        }
+    }
+}

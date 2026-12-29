@@ -3,6 +3,7 @@
 mod daemon;
 mod gui;
 mod ipc;
+mod viewer;
 
 #[cfg(target_os = "linux")]
 #[path = "linux/mod.rs"]
@@ -21,6 +22,7 @@ Pairova shares files, clipboard and more between your devices.
   pairova devices                 List devices and their IDs
   pairova send [--to ID] FILE...  Send files or folders
   pairova clip [--to ID]          Send the clipboard
+  pairova screen ID               See and control a phone
   pairova pair ADDRESS            Pair with a device by IP address
   pairova daemon                  Run the background service
   pairova setup                   Add file manager menus
@@ -64,6 +66,7 @@ fn main() {
     let r = match cmd.as_str() {
         "gui" => gui::run(args),
         "daemon" => daemon::run(),
+        "screen" => viewer::run(args),
         _ => {
             sys::attach_console();
             cli(&cmd, args)

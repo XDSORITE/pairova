@@ -167,8 +167,11 @@ unsafe fn menu(hwnd: HWND, s: &Shared) {
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
     for (i, d) in online.iter().enumerate() {
         if let Ok(sub) = CreatePopupMenu() {
-            add(sub, 100 + i * 2, "Send files");
-            add(sub, 101 + i * 2, "Send clipboard");
+            add(sub, 100 + i * 3, "Send files");
+            add(sub, 101 + i * 3, "Send clipboard");
+            if d.phone {
+                add(sub, 102 + i * 3, "Control phone");
+            }
             let _ = AppendMenuW(m, MF_POPUP, sub.0 as usize, &HSTRING::from(d.name.replace('&', "&&")));
         }
     }
@@ -186,8 +189,13 @@ unsafe fn menu(hwnd: HWND, s: &Shared) {
         1 => s.hub.act(Act::OpenWindow),
         2 => s.hub.act(Act::Quit),
         n if n >= 100 => {
-            if let Some(d) = online.get((n - 100) / 2) {
-                s.hub.act(if n % 2 == 0 { Act::PickFiles(d.id.clone()) } else { Act::SendClipboard(Some(d.id.clone())) });
+            if let Some(d) = online.get((n - 100) / 3) {
+                let id = d.id.clone();
+                s.hub.act(match (n - 100) % 3 {
+                    0 => Act::PickFiles(id),
+                    1 => Act::SendClipboard(Some(id)),
+                    _ => Act::ViewScreen(id),
+                });
             }
         }
         _ => {}

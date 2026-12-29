@@ -1,7 +1,7 @@
 //! Two complete cores talking over loopback.
 
 mod common;
-use common::{pair, pair_these, Dev};
+use common::{pair, Dev};
 use pairova_core::{Command, Event};
 use std::{
     fs,

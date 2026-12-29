@@ -1,10 +1,10 @@
 //! The daemon's local socket (a named pipe on Windows). One JSON object per line, both ways.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{io, process::Command as Process, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
-    sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender},
+    sync::mpsc::{unbounded_channel, Receiver, UnboundedReceiver, UnboundedSender},
 };
 
 const MAX_LINE: usize = 16 << 20;
@@ -29,9 +29,22 @@ fn path() -> String {
     format!(r"\\.\pipe\pairova-{session}-{user}{extra}")
 }
 
+/// What goes out on a connection.
+pub enum Out {
+    Line(String),
+    /// Raw bytes from here on. The connection closes after the last ones.
+    Raw(Receiver<Vec<u8>>),
+}
+
+impl From<String> for Out {
+    fn from(l: String) -> Self {
+        Out::Line(l)
+    }
+}
+
 /// What the server tells the daemon about its clients.
 pub enum FromClient {
-    Open(u64, UnboundedSender<String>),
+    Open(u64, UnboundedSender<Out>),
     Line(u64, Value),
     Closed(u64),
 }
@@ -87,7 +100,7 @@ async fn client<S: AsyncRead + AsyncWrite>(n: u64, s: S, tx: impl Fn(FromClient)
 }
 
 /// Copy lines both ways until either side stops.
-async fn pump<S: AsyncRead + AsyncWrite>(s: S, mut rx: UnboundedReceiver<String>, on: impl Fn(Value)) {
+async fn pump<S: AsyncRead + AsyncWrite>(s: S, mut rx: UnboundedReceiver<Out>, on: impl Fn(Value)) {
     let (rd, mut wr) = tokio::io::split(s);
     let read = async {
         let mut rd = BufReader::new(rd);
@@ -105,7 +118,18 @@ async fn pump<S: AsyncRead + AsyncWrite>(s: S, mut rx: UnboundedReceiver<String>
         }
     };
     let write = async {
-        while let Some(mut l) = rx.recv().await {
+        while let Some(out) = rx.recv().await {
+            let mut l = match out {
+                Out::Line(l) => l,
+                Out::Raw(mut bytes) => {
+                    while let Some(b) = bytes.recv().await {
+                        if wr.write_all(&b).await.is_err() || wr.flush().await.is_err() {
+                            return;
+                        }
+                    }
+                    break;
+                }
+            };
             l.push('\n');
             if wr.write_all(l.as_bytes()).await.is_err() || wr.flush().await.is_err() {
                 // The other side hung up, but may have left requests for us. Reading ends this.
@@ -130,7 +154,7 @@ pub fn running() -> bool {
 
 /// A connection to the daemon. Dropping it sends what is queued and disconnects.
 pub struct Client {
-    tx: Option<UnboundedSender<String>>,
+    tx: Option<UnboundedSender<Out>>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -171,7 +195,7 @@ impl Client {
 
     pub fn send(&self, v: Value) {
         if let Some(t) = &self.tx {
-            let _ = t.send(v.to_string());
+            let _ = t.send(v.to_string().into());
         }
     }
 }
@@ -183,6 +207,24 @@ impl Drop for Client {
             let _ = w.join();
         }
     }
+}
+
+/// The packets of a phone's screen, on a connection of their own. See `pairova_core::screen`.
+pub fn screen(id: &str) -> io::Result<impl io::Read> {
+    use io::Write;
+    #[cfg(unix)]
+    let mut s = std::os::unix::net::UnixStream::connect(path())?;
+    #[cfg(windows)]
+    let mut s = {
+        let open = || std::fs::OpenOptions::new().read(true).write(true).open(path());
+        // Between two clients the pipe is busy for a moment.
+        (0..20).find_map(|_| open().ok().or_else(|| {
+            std::thread::sleep(Duration::from_millis(50));
+            None
+        })).map_or_else(open, Ok)?
+    };
+    s.write_all(format!("{}\n", json!({"do": "screen", "id": id})).as_bytes())?;
+    Ok(s)
 }
 
 /// Run another copy of this program in the background.
@@ -206,4 +248,59 @@ pub fn spawn_self(args: &[&str]) -> io::Result<()> {
     // Collect the exit status so finished children do not linger.
     std::thread::Builder::new().stack_size(64 * 1024).spawn(move || drop(child.wait()))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use tokio::sync::mpsc::channel;
+
+    /// The daemon turns a connection into a stream of bytes, and notices when the viewer goes away.
+    #[test]
+    fn a_connection_can_carry_a_picture() {
+        let dir = std::env::temp_dir().join(format!("pairova-ipc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // SAFETY: no other test here reads or changes the environment.
+        unsafe { std::env::set_var("PAIROVA_CONFIG", &dir) };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (tx, mut rx) = unbounded_channel();
+            serve(move |m| drop(tx.send(m))).await.unwrap();
+            let block: Vec<u8> = (0..32 * 1024).map(|i| (i * 7 % 251) as u8).collect();
+            let want = block.repeat(100);
+            let viewer = tokio::task::spawn_blocking(move || {
+                let mut all = Vec::new();
+                let end = screen("some-id").unwrap().read_to_end(&mut all);
+                // Windows reports a closed pipe as an error.
+                assert!(end.is_ok() || cfg!(windows));
+                all == want
+            });
+            let Some(FromClient::Open(_, out)) = rx.recv().await else { panic!("no connection") };
+            let Some(FromClient::Line(_, v)) = rx.recv().await else { panic!("no request") };
+            assert_eq!(v, json!({"do": "screen", "id": "some-id"}));
+            let (to, bytes) = channel(2);
+            assert!(out.send(Out::Raw(bytes)).is_ok());
+            for _ in 0..100 {
+                to.send(block.clone()).await.unwrap();
+            }
+            drop(to);
+            assert!(viewer.await.unwrap(), "every byte in order");
+
+            // One that leaves after a moment.
+            let viewer = tokio::task::spawn_blocking(|| screen("some-id").unwrap().read_exact(&mut [0; 10]));
+            let to = loop {
+                // The end of the first connection comes in between.
+                if let Some(FromClient::Open(_, out)) = rx.recv().await {
+                    let (to, bytes) = channel(2);
+                    assert!(out.send(Out::Raw(bytes)).is_ok());
+                    break to;
+                }
+            };
+            to.send(vec![1; 10]).await.unwrap();
+            viewer.await.unwrap().unwrap();
+            tokio::time::timeout(Duration::from_secs(5), to.closed()).await.expect("the link would stay open");
+        });
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

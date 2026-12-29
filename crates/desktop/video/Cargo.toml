@@ -1,0 +1,12 @@
+[package]
+name = "pairova-video"
+description = "Decodes and resizes a phone's screen for Pairova's window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Cisco's decoder, compiled in, so nobody has to install a codec.
+openh264 = "0.9.10"

@@ -98,7 +98,7 @@ object Screen {
         tell(v.id, "asking")
         asking = v
         main.postDelayed(expire, WAIT)
-        val open = Intent(c, ScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("number", v.number)
+        val open = question(c, v)
         if (MainActivity.visible) return c.startActivity(open)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val n = Notification.Builder(c, "alerts").setSmallIcon(R.drawable.ic_note).setColor(c.getColor(R.color.blue))
@@ -108,6 +108,11 @@ object Screen {
             .setAutoCancel(true).setTimeoutAfter(WAIT).build()
         c.getSystemService(NotificationManager::class.java).notify("screen", NOTE, n)
     }
+
+    private fun question(c: Context, v: Viewer) = Intent(c, ScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("number", v.number)
+
+    /** Someone opened Pairova by itself instead of tapping the notification. */
+    fun remind(c: Context) { asking?.let { if (windows.isEmpty()) c.startActivity(question(c, it)) } }
 
     /** Take the question away again. */
     private fun forget() {

@@ -812,7 +812,7 @@ def from_notification():
     time.sleep(7)  # until it has moved up out of the way
     assert not seen("Continue"), "a window opened over what the person was doing"
     sh("cmd statusbar expand-notifications")
-    time.sleep(1.5)
+    time.sleep(3)
     if not seen("Laptop wants to control this phone"):
         sh("input tap 480 125")  # the test tool only reads the window that was touched last
         time.sleep(1)
@@ -825,6 +825,17 @@ def from_notification():
     assert differ(v.picture(), screenshot()) < 8
     ok("from a notification, with the app closed")
     finish(v)
+    sh("input keyevent HOME")
+    time.sleep(1)
+    pc("start", max=1600, fps=60)
+    says("asking")
+    time.sleep(1)
+    front()
+    approve()
+    v = Video(phone)
+    v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
+    finish(v)
+    ok("opening Pairova also leads to the question")
 
 
 def phone_call():

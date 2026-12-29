@@ -78,7 +78,7 @@ class MainActivity : Activity() {
         main.postDelayed(look, 400)
     }
 
-    override fun onResume() { super.onResume(); render() }
+    override fun onResume() { super.onResume(); render(); Screen.remind(this) }
 
     override fun onStop() {
         visible = false

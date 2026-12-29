@@ -47,7 +47,7 @@ On Android, the first screen explains each permission before asking for it. Allo
 - **Lost phone.** Make it ring from your computer and check its battery.
 - **Browser extension.** Send pages, links, pictures and selected text.
 
-The background service uses little memory because the window is a separate program that closes completely. In a test on Linux the service took 12 MB of memory with one device connected and used no measurable CPU while idle. The window takes another 24 MB while it is open.
+The background service uses little memory because the window is a separate program that closes completely. In a test on Linux the service took 12 MB of memory with one device connected and used no measurable CPU while idle. The window takes another 24 MB while it is open. On an Android emulator the app took 31 MB and also used no measurable CPU during a minute with the screen off.
 
 ## From the terminal
 
@@ -75,7 +75,7 @@ Every build goes through these checks:
 | --- | --- |
 | Windows x64 and ARM | Installing, pairing, clipboard, Explorer menu, sending a folder, the window, remote pointer and uninstalling |
 | Fedora, openSUSE, Arch, Debian, Ubuntu | Installing the package, starting the service and uninstalling |
-| Android 16 (emulator) | PHONE_CHECKS |
+| Android 16 (emulator) | Permissions screen, pairing, files both ways, clipboard both ways, notifications, ringing, staying connected with the screen off, and reconnecting after losing Wi-Fi |
 | Browser extension | Mozilla's add-on checks |
 
 By hand, Pairova has also sent files between Linux and Windows both ways, and the full desktop app and the extension have been tried on Linux with KDE and Chromium.

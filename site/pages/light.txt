@@ -1,1 +1,1 @@
-The background service takes about 12 MB of memory on Linux and no measurable CPU while idle. The window is a separate program and frees its memory when you close it.
+The background service takes about 12 MB of memory on Linux, and the window frees its memory when you close it. While idle, neither the Linux service nor the Android app used any measurable CPU in our tests. Battery use on real phones hasn't been measured yet.

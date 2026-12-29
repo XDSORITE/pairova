@@ -32,7 +32,7 @@ class PadActivity : Activity() {
     private val events: (JSONObject) -> Unit = { e ->
         val b = e.optJSONObject("body")
         if (e.optString("ev") == "app" && b?.optString("k") == "input" && b.optString("op") == "off") {
-            Toast.makeText(this, "Remote input is off on that computer. Turn on Allow remote input in its Pairova settings.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Turn on remote input in Pairova on the computer first.", Toast.LENGTH_LONG).show()
         }
         if (e.optString("ev") == "disconnected" && e.optString("id") == id) finish()
     }

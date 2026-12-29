@@ -53,6 +53,13 @@ impl Handle {
     pub fn send(&self, c: Command) {
         let _ = self.0.send(c);
     }
+
+    // Placeholders until the real video link is merged.
+    pub fn screen_open(&self, _id: &str) {}
+    pub fn screen_push(&self, _kind: u8, _key: bool, _ms: u32, _data: &[u8]) -> u8 {
+        2
+    }
+    pub fn screen_close(&self) {}
 }
 
 type Emit = Box<dyn Fn(Event) + Send + Sync>;

@@ -14,6 +14,8 @@ pub struct Settings {
     pub media: bool,
     /// Let paired devices move the pointer and type here.
     pub remote_input: bool,
+    /// Let paired computers see and control this phone, after asking each time.
+    pub screen: bool,
     /// Offer Pairova in the file manager's right-click menu.
     pub file_menu: bool,
     pub download_dir: String,
@@ -27,6 +29,7 @@ impl Default for Settings {
             notifications: true,
             media: true,
             remote_input: false,
+            screen: false,
             file_menu: true,
             download_dir: String::new(),
         }

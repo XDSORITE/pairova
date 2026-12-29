@@ -1,53 +1,149 @@
 name: Phone test
+
+# Tries the Android app on emulators against the Linux app. Can be run by hand on an earlier build.
+# Older Android versions have their turn once a week, on the newest good build of main.
 on:
   workflow_dispatch:
     inputs:
-      run: { required: false, type: string }
-permissions: { contents: read }
+      run: { description: ID of the build run to test, required: true, type: string }
+      androids: { description: API levels, default: '["36"]', type: string }
+      parts: { description: Parts, default: '["daily", "screen", "more"]', type: string }
+      only: { description: 'Names of single pieces of "more"', type: string }
+  workflow_call:
+    inputs:
+      run: { required: true, type: string }
+  schedule:
+    - cron: "20 3 * * 1"
+
+permissions:
+  contents: read
+  actions: read
+
 jobs:
-  saved:
+  emulator:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { n: plain, make: "", load: "" }
-          - { n: verbose, make: "", load: "-verbose -debug snapshot" }
-          - { n: novulkan, make: "-feature -Vulkan", load: "-feature -Vulkan" }
-          - { n: software, make: "-gpu software", load: "-gpu software" }
-          - { n: noprofile, make: "", load: "", profile: "Nexus 6" }
-          - { n: bare, make: "", load: "", bare: "yes" }
-    name: "emulator (${{ matrix.n }})"
+        android: ${{ fromJSON(inputs.androids || (github.event_name == 'schedule' && '["34", "30", "26"]') || '["36"]') }}
+        part: ${{ fromJSON(inputs.parts || '["daily", "screen", "more"]') }}
     runs-on: ubuntu-24.04
-    env: { EMULATOR: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim" }
+    env:
+      # The same for saving and loading, or the emulator can't use what was saved.
+      EMULATOR: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-metrics
     steps:
       - uses: actions/checkout@v7
-      - run: |
+      - name: Choose what to test
+        id: pick
+        env: { GH_TOKEN: "${{ github.token }}", RUN: "${{ inputs.run }}" }
+        run: |
+          [ -n "$RUN" ] || RUN=$(gh run list -w build.yml -b main -s success -L 1 --json databaseId --jq '.[0].databaseId')
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          # A saved emulator only wakes up on the same kind of processor.
+          echo "cpu=$(grep -m1 'model name' /proc/cpuinfo | md5sum | cut -c1-8)" >> "$GITHUB_OUTPUT"
+          grep -m1 'model name' /proc/cpuinfo
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+          pattern: "{android,linux-amd64}"
+          run-id: ${{ steps.pick.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Allow hardware virtualisation and make room
+        run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo rm -rf /usr/share/dotnet /opt/ghc "$ANDROID_HOME/ndk"
-      - uses: reactivecircus/android-emulator-runner@v2
+          # To look through the viewer's window and at the video.
+          sudo apt-get update -q && sudo apt-get install -y --no-install-recommends xvfb xdotool ffmpeg libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libfontconfig1 fonts-dejavu-core
+          tar -C dist -xzf dist/*-linux-x86_64.tar.gz
+
+      # Booting takes five minutes, most of it until Android has settled. So that is done once and saved,
+      # without our app. Only for the version that is tested often, because a saved emulator is large.
+      - uses: actions/cache/restore@v6
+        id: saved
+        if: matrix.android == '36'
         with:
-          api-level: 36
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: emulator-${{ matrix.android }}-${{ steps.pick.outputs.cpu }}-${{ hashFiles('.github/workflows/phone.yml', 'android/settle.py') }}
+      - name: Boot an emulator to save
+        id: save
+        if: matrix.android == '36' && steps.saved.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 12
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.android }}
           target: google_apis
           arch: x86_64
-          profile: ${{ matrix.profile || 'pixel_6' }}
-          cores: ${{ matrix.bare && '2' || '4' }}
-          disk-size: ${{ !matrix.bare && '4096M' || '' }}
+          profile: pixel_6
+          cores: 4
+          disk-size: 4096M
           force-avd-creation: false
-          emulator-options: ${{ env.EMULATOR }} ${{ matrix.make }}
+          disable-animations: true
+          emulator-options: ${{ env.EMULATOR }}
           script: python3 android/settle.py
-      - run: |
+      - name: Wait for it to be written
+        id: written
+        if: steps.save.outcome == 'success'
+        run: |
           for _ in $(seq 90); do pgrep -f qemu-system > /dev/null || break; sleep 1; done
-          cat ~/.android/avd/test.avd/config.ini; ls -la ~/.android/avd/test.avd/snapshots/default_boot
-          ls "$ANDROID_HOME"/emulator/emulator-check && "$ANDROID_HOME"/emulator/emulator -version | head -2
-      - uses: reactivecircus/android-emulator-runner@v2
+          du -sh ~/.android/avd/*.avd/* | sort -h | tail -5
+          [ ! -e ~/.android/avd/test.avd/snapshots/default_boot/ram.bin ] || echo "good=yes" >> "$GITHUB_OUTPUT"
+      # Before the test, so that nothing of ours is in it.
+      - uses: actions/cache/save@v6
+        if: steps.written.outputs.good == 'yes'
+        continue-on-error: true
         with:
-          api-level: 36
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: ${{ steps.saved.outputs.cache-primary-key }}
+
+      - name: Try the app on an emulator
+        id: warm
+        if: matrix.android == '36'
+        continue-on-error: true
+        timeout-minutes: 40
+        uses: reactivecircus/android-emulator-runner@v2
+        env: { ONLY: "${{ inputs.only }}" }
+        with:
+          api-level: ${{ matrix.android }}
           target: google_apis
           arch: x86_64
-          profile: ${{ matrix.profile || 'pixel_6' }}
-          cores: ${{ matrix.bare && '2' || '4' }}
-          disk-size: ${{ !matrix.bare && '4096M' || '' }}
+          profile: pixel_6
+          cores: 4
+          disk-size: 4096M
           force-avd-creation: false
-          emulator-options: ${{ env.EMULATOR }} ${{ matrix.load }} -no-snapshot-save
-          script: python3 android/settle.py
+          disable-animations: true
+          emulator-boot-timeout: 240
+          emulator-options: ${{ env.EMULATOR }} -no-snapshot-save
+          script: timeout 2100 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try ${{ matrix.part }}
+      - name: Did the emulator start?
+        id: check
+        if: matrix.android == '36'
+        run: |
+          if [ "${{ steps.warm.outcome }}" = success ]; then exit 0; fi
+          if [ -e try/started ]; then echo "The test failed, see the step above."; exit 1; fi
+          echo "::warning::The saved emulator didn't start, so this one boots from the beginning."
+          pkill -9 -f qemu-system || true
+          echo "cold=yes" >> "$GITHUB_OUTPUT"
+      - name: Try the app on a new emulator
+        if: matrix.android != '36' || steps.check.outputs.cold == 'yes'
+        timeout-minutes: 40
+        uses: reactivecircus/android-emulator-runner@v2
+        env: { ONLY: "${{ inputs.only }}" }
+        with:
+          api-level: ${{ matrix.android }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          disk-size: 4096M
+          disable-animations: true
+          emulator-options: ${{ env.EMULATOR }} -no-snapshot
+          script: timeout 2100 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try ${{ matrix.part }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "try-phone-${{ matrix.android }}-${{ matrix.part }}", path: try/* }

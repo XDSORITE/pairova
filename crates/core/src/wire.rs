@@ -104,6 +104,9 @@ pub struct DeviceView {
     pub paired: bool,
     pub online: bool,
     pub addr: String,
+    /// What it was called when it was paired, if that was something else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub was: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

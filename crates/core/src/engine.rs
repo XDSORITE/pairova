@@ -251,9 +251,11 @@ impl Core {
                 .iter()
                 .map(|(id, p)| {
                     let peer = st.peers.get(id);
+                    let name = peer.map_or(&p.name, |x| &x.name);
                     DeviceView {
                         id: id.clone(),
-                        name: peer.map_or(&p.name, |x| &x.name).clone(),
+                        name: name.clone(),
+                        was: if *name == p.first_name { String::new() } else { p.first_name.clone() },
                         kind: p.kind,
                         paired: true,
                         online: peer.is_some(),
@@ -269,6 +271,7 @@ impl Core {
                     paired: false,
                     online: true,
                     addr: s.ip.to_string(),
+                    was: String::new(),
                 });
             }
             v.sort_by(|a, b| (b.paired, b.online, &a.name, &a.id).cmp(&(a.paired, a.online, &b.name, &b.id)));
@@ -859,6 +862,7 @@ impl Core {
             st.peers.get(id).map(|p| Paired {
                 fp: p.fp.clone(),
                 name: p.name.clone(),
+                first_name: p.name.clone(),
                 kind: p.kind,
                 addrs: vec![],
                 secret: hex(&p.exporter),

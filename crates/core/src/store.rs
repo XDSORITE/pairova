@@ -40,6 +40,9 @@ impl Default for Settings {
 pub struct Paired {
     pub fp: String,
     pub name: String,
+    /// What it was called when the two were paired.
+    #[serde(default)]
+    pub first_name: String,
     pub kind: Kind,
     /// Last addresses that worked, for networks that block broadcast.
     #[serde(default)]
@@ -76,6 +79,12 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Data::default(),
             Err(e) => return Err(e),
         };
+        for p in data.paired.values_mut() {
+            p.name = clean_name(&p.name);
+            if p.first_name.is_empty() {
+                p.first_name = p.name.clone(); // paired with an older version
+            }
+        }
         if data.name.is_empty() {
             data.name = clean_name(default_name);
         }
@@ -134,12 +143,48 @@ impl Store {
     }
 }
 
-/// Names come from other devices, so strip control characters and cap the length.
+/// Names come from other devices, so strip what can't be seen or changes how the rest is shown, and cap the length.
 pub fn clean_name(n: &str) -> String {
-    let s: String = n.trim().chars().filter(|c| !c.is_control()).take(48).collect();
+    let s: String = n.trim().chars().filter(|c| !c.is_control() && !invisible(*c)).take(48).collect();
     if s.is_empty() {
         "Unnamed device".into()
     } else {
         s
+    }
+}
+
+/// Characters that turn the text around or have no shape of their own. Two names could look the same with them.
+fn invisible(c: char) -> bool {
+    matches!(c as u32,
+        0xAD | 0x34F | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F
+        | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0x2800 | 0x3164 | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0xE0000..=0xE0FFF)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_cannot_hide_anything() {
+        assert_eq!(clean_name(" Ada's PC\n"), "Ada's PC");
+        assert_eq!(clean_name("Lap\u{202e}pot\u{200b}\u{2066}"), "Lappot");
+        assert_eq!(clean_name("\u{200f}\u{3164}"), "Unnamed device");
+        assert_eq!(clean_name("مكتب 電脑 é 🖥"), "مكتب 電脑 é 🖥");
+        assert_eq!(clean_name(&"x".repeat(99)).len(), 48);
+    }
+
+    #[test]
+    fn the_name_from_pairing_is_kept() {
+        let dir = std::env::temp_dir().join(format!("pairova-names-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("p.json");
+        // Written by a version that didn't keep it.
+        fs::write(&path, r#"{"paired":{"a":{"fp":"f","name":"Laptop","kind":"linux","secret":"s"}}}"#).unwrap();
+        let mut s = Store::open(path.clone(), "me", "/d").unwrap();
+        s.touch("a", "Desk PC", vec![]);
+        let s = Store::open(path, "me", "/d").unwrap();
+        let p = s.get("a").unwrap();
+        assert_eq!((p.name.as_str(), p.first_name.as_str()), ("Desk PC", "Laptop"));
+        let _ = fs::remove_dir_all(dir);
     }
 }

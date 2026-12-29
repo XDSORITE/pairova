@@ -238,8 +238,15 @@ def screen_control(d, phone):
     def seen(text):
         return any(re.fullmatch(text, n.get("text", "")) for n in nodes())
 
+    def go_on():
+        """Our own question first. Its button only works after a second."""
+        find(".* wants to see and control this phone", 20)
+        time.sleep(1)
+        tap("Continue")
+
     def approve():
-        """Press the button in Android's question, as the person at the phone."""
+        """Say yes to both questions, as the person at the phone."""
+        go_on()
         yes = middle(find("Start|Start now|Share screen", 20))
         # Reading the screen for this test pauses accessibility services. Give ours time to come back.
         time.sleep(4)
@@ -269,13 +276,38 @@ def screen_control(d, phone):
     find("Touch and typing")
     shot("11-screen-setting")
 
+    # A name with hidden characters and one that changed since pairing.
+    d.send(cmd="rename", name="Lap\u200btop \u202e2")
+    time.sleep(2)
     pc("start", max=1600, fps=60)
     says("asking")
+    find("Laptop 2 wants to see and control this phone", 20)
+    find("It was called Laptop when you paired it.")
+    shot("12-screen-who")
+    d.send(cmd="rename", name="Laptop")
+    go_on()
     find("Start|Start now|Share screen", 20)
     shot("12-screen-question")
     tap("Cancel")
     assert says("denied", "started")["op"] == "denied"
-    ok("saying no")
+    refused = time.time()
+    pc("start", max=1600, fps=60)
+    assert says("denied", "asking")["op"] == "denied", "it asked again right away"
+    ok("the question names the computer, and after a no it can't ask again right away")
+
+    # Taking the request back closes the question, also Android's part of it.
+    time.sleep(max(0, refused + 32 - time.time()))
+    pc("start", max=1600, fps=60)
+    says("asking")
+    go_on()
+    find("Start|Start now|Share screen", 20)
+    pc("stop")
+    time.sleep(2)
+    assert not seen("Start|Start now|Share screen|Continue"), "the question stayed"
+    taken_back = time.time()
+    pc("start", max=1600, fps=60)
+    assert says("denied", "asking")["op"] == "denied"
+    ok("a request that was taken back leaves nothing behind")
 
     svc = f"{PKG}/{PKG}.ControlService"
     sh(f"settings put secure enabled_accessibility_services {svc}")
@@ -291,6 +323,7 @@ def screen_control(d, phone):
     ok("touch does nothing before approval")
 
     # First the raw packets.
+    time.sleep(max(0, taken_back + 62 - time.time()))
     pc("start", max=1600, fps=60)
     says("asking")
     approve()
@@ -346,6 +379,26 @@ def screen_control(d, phone):
     ok("turned on its side, and touch still lands in the right place")
     sh("cmd window user-rotation lock 0")
     v.until("no size after turning back", lambda: v.size() == (720, 1600))
+
+    # The accessibility service comes and goes in the middle.
+    sh("settings delete secure enabled_accessibility_services")
+    d.wait("touch turned off", lambda e: app("screen", "started")(e) and e["body"]["touch"] is False)
+    sh("cmd statusbar expand-notifications")
+    time.sleep(1.5)
+    find(".*can see this phone")
+    sh("cmd statusbar collapse")
+    sh(f"settings put secure enabled_accessibility_services {svc}")
+    sh("settings put secure accessibility_enabled 1")
+    d.wait("touch turned on", lambda e: app("screen", "started")(e) and e["body"]["touch"] is True)
+    ok("the PC hears when touch is turned off and on")
+    # The same PC starting over gets a new question and no "ended".
+    pc("start", max=1600, fps=60)
+    assert says("asking", "ended")["op"] == "asking", "it was told that the new request had ended"
+    v.until("the old link stays open", lambda: v.over, 5)
+    approve()
+    v = Video(phone)
+    v.until("no picture after starting over", lambda: any(k == 2 for k, *_ in v.got))
+    ok("starting over asks again")
 
     sh("cmd statusbar expand-notifications")
     time.sleep(1.5)

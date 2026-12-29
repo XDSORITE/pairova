@@ -41,7 +41,7 @@ fn clipboard_goes_both_ways_without_echo() {
 fn a_new_name_reaches_connected_devices() {
     let (a, b) = pair();
     b.h.send(Command::Rename { name: "Ada's phone".into() });
-    a.wait(|e| matches!(e, Event::State { devices, .. } if devices.iter().any(|d| d.paired && d.name == "Ada's phone")));
+    a.wait(|e| matches!(e, Event::State { devices, .. } if devices.iter().any(|d| d.paired && d.name == "Ada's phone" && d.was == "Phone")));
 }
 
 #[test]

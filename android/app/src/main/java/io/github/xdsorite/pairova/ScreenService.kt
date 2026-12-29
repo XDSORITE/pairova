@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 
 /** Runs for one approved session and keeps its notification with the Stop button up. */
 class ScreenService : Service() {
@@ -44,12 +45,12 @@ class ScreenService : Service() {
         // Android wants this order: the person agrees, the service goes to the front, the capture starts.
         val shown = runCatching {
             if (Build.VERSION.SDK_INT >= 29) startForeground(8, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(8, note())
-        }.isSuccess
+        }.onFailure { Log.w("Pairova", "screen service", it) }.isSuccess
         val v = Screen.viewer
         val grant = Screen.grant
         if (!shown || v == null || grant == null) return Screen.end()
         Screen.service = this
-        val p = runCatching { getSystemService(MediaProjectionManager::class.java).getMediaProjection(android.app.Activity.RESULT_OK, grant) }.getOrNull() ?: return Screen.end()
+        val p = runCatching { getSystemService(MediaProjectionManager::class.java).getMediaProjection(android.app.Activity.RESULT_OK, grant) }.onFailure { Log.w("Pairova", "screen permission", it) }.getOrNull() ?: return Screen.end()
         projection = p
         p.registerCallback(stopped, main)
         registerReceiver(off, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -59,14 +60,17 @@ class ScreenService : Service() {
         @Suppress("DEPRECATION")
         val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
         wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(mode, "pairova:screen").apply { acquire() }
-        capture = Capture(this, p, v.max, v.fps, { mine { Screen.started() } }, { mine { Screen.end() } })
+        capture = Capture(this, p, v.max, v.fps, { mine { Screen.started() } }, { mine { Screen.end() } }).also { it.begin() }
     }
 
     /** The capture reports from its own thread, maybe after this session has ended. */
     private fun mine(act: () -> Unit) { main.post { if (Screen.service === this) act() } }
 
     private val stopped = object : MediaProjection.Callback() {
-        override fun onStop() { if (Screen.service === this@ScreenService) Screen.end() }
+        override fun onStop() {
+            Log.i("Pairova", "Android ended the screen session")
+            if (Screen.service === this@ScreenService) Screen.end()
+        }
     }
 
     private val off = object : BroadcastReceiver() {

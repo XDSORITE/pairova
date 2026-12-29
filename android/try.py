@@ -1,4 +1,6 @@
-"""Drives the real app on an emulator against a real desktop service. Usage: try.py APK PAIROVA_BINARY OUT"""
+"""Drives the real app on an emulator against a real desktop service. Usage: try.py APK PAIROVA_BINARY OUT [daily|screen]
+
+The two parts can run side by side on two emulators. Without one, everything runs in a row."""
 import hashlib
 import json
 import os
@@ -14,6 +16,8 @@ import time
 import xml.etree.ElementTree as ET
 
 apk, binary, out = map(os.path.abspath, sys.argv[1:4])
+part = sys.argv[4] if len(sys.argv) > 4 else "all"
+assert part in ("daily", "screen", "all"), part
 os.makedirs(out, exist_ok=True)
 PKG = "io.github.xdsorite.pairova"
 PORT = "47110"  # the usual one, because reconnecting looks for devices there
@@ -598,72 +602,73 @@ try:
     find("Send files")
     shot("5-device")
 
-    # The emulator sits behind NAT, so the PC can't reach it. This covers the fallback too.
-    folder = home + "/Trip photos"
-    os.makedirs(folder + "/day 1")
-    data = os.urandom(30_000_000)
-    open(folder + "/day 1/pic \u00fc.bin", "wb").write(data)
-    d.send(do="send", id=phone, paths=[folder])
-    t = d.wait("transfer", lambda e: e["ev"] == "transfer" and e["status"] in ("done", "failed", "cancelled"), 60)
-    assert t["status"] == "done", t
-    got = sh("sha256sum '/sdcard/Download/Pairova/Trip photos/day 1/pic \u00fc.bin'").split()[0]
-    assert got == hashlib.sha256(data).hexdigest()
-    ok("folder to phone")
-    time.sleep(1)
-    shot("6-received")
+    if part != "screen":
+        # The emulator sits behind NAT, so the PC can't reach it. This covers the fallback too.
+        folder = home + "/Trip photos"
+        os.makedirs(folder + "/day 1")
+        data = os.urandom(30_000_000)
+        open(folder + "/day 1/pic \u00fc.bin", "wb").write(data)
+        d.send(do="send", id=phone, paths=[folder])
+        t = d.wait("transfer", lambda e: e["ev"] == "transfer" and e["status"] in ("done", "failed", "cancelled"), 60)
+        assert t["status"] == "done", t
+        got = sh("sha256sum '/sdcard/Download/Pairova/Trip photos/day 1/pic \u00fc.bin'").split()[0]
+        assert got == hashlib.sha256(data).hexdigest()
+        ok("folder to phone")
+        time.sleep(1)
+        shot("6-received")
 
-    row = sh("content query --uri content://media/external/downloads --projection _id:_display_name")
-    n = re.search(r"_id=(\d+), _display_name=pic", row)
-    sh(f"am start -W -n {PKG}/.ShareActivity -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/{n[1]}")
-    t = d.wait("file from phone", lambda e: e["ev"] == "transfer" and not e["outgoing"] and e["status"] in ("done", "failed", "cancelled"), 60)
-    assert t["status"] == "done", t
-    assert open(t["path"] if os.path.isfile(t["path"]) else t["path"] + "/pic \u00fc.bin", "rb").read() == data
-    ok("shared a file to the PC")
+        row = sh("content query --uri content://media/external/downloads --projection _id:_display_name")
+        n = re.search(r"_id=(\d+), _display_name=pic", row)
+        sh(f"am start -W -n {PKG}/.ShareActivity -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/{n[1]}")
+        t = d.wait("file from phone", lambda e: e["ev"] == "transfer" and not e["outgoing"] and e["status"] in ("done", "failed", "cancelled"), 60)
+        assert t["status"] == "done", t
+        assert open(t["path"] if os.path.isfile(t["path"]) else t["path"] + "/pic \u00fc.bin", "rb").read() == data
+        ok("shared a file to the PC")
 
-    d.send(cmd="clip", id=phone, text="from the PC", force=True)
-    time.sleep(1.5)
-    sh(f"am start -W -n {PKG}/.MainActivity")
-    tap("Send clipboard")
-    e = d.wait("clipboard", lambda e: e["ev"] == "clip")
-    assert e["text"] == "from the PC", e
-    ok("clipboard both ways")
+        d.send(cmd="clip", id=phone, text="from the PC", force=True)
+        time.sleep(1.5)
+        sh(f"am start -W -n {PKG}/.MainActivity")
+        tap("Send clipboard")
+        e = d.wait("clipboard", lambda e: e["ev"] == "clip")
+        assert e["text"] == "from the PC", e
+        ok("clipboard both ways")
 
-    sh("cmd notification post -S bigtext -t 'Ada' note1 'Train leaves at 18:05'")
-    e = d.wait("notification", app("notify", "post"))
-    assert "Ada" in e["body"]["title"] and "18:05" in e["body"]["text"], e
-    ok("notification")
-    d.send(do="dismiss", id=phone, key=e["body"]["key"])
-    time.sleep(1.5)
-    assert "note1" not in sh("cmd notification list"), "still there"
-    ok("dismissed from the PC")
+        sh("cmd notification post -S bigtext -t 'Ada' note1 'Train leaves at 18:05'")
+        e = d.wait("notification", app("notify", "post"))
+        assert "Ada" in e["body"]["title"] and "18:05" in e["body"]["text"], e
+        ok("notification")
+        d.send(do="dismiss", id=phone, key=e["body"]["key"])
+        time.sleep(1.5)
+        assert "note1" not in sh("cmd notification list"), "still there"
+        ok("dismissed from the PC")
 
-    d.send(cmd="app", id=phone, body={"k": "ring", "on": True})
-    time.sleep(3)
-    shot("7-ring")
-    def players():
-        x = sh("dumpsys audio", check=False)
-        return [n.strip() for n in x.splitlines() if "AudioPlaybackConfiguration" in n and "USAGE_ALARM" in n and "state:started" in n]
+        d.send(cmd="app", id=phone, body={"k": "ring", "on": True})
+        time.sleep(3)
+        shot("7-ring")
+        def players():
+            x = sh("dumpsys audio", check=False)
+            return [n.strip() for n in x.splitlines() if "AudioPlaybackConfiguration" in n and "USAGE_ALARM" in n and "state:started" in n]
 
-    said = "is looking for this phone" in sh("dumpsys notification --noredact", check=False)
-    loud = players()
-    if not loud:
-        print("\n".join(n for n in sh("dumpsys audio", check=False).splitlines() if "piid" in n or "USAGE_ALARM" in n)[-3000:])
-        print(sh("logcat -d | grep -iE 'ringtone|mediaplayer' | tail -15", check=False))
-    d.send(cmd="app", id=phone, body={"k": "ring", "on": False})
-    time.sleep(2)
-    after = players()
-    print("   ring:", said, loud[:1], flush=True)
-    assert said, "no notification for the ringing phone"
-    assert loud, "the phone did not ring"
-    assert not after, "it kept ringing"
-    ok("ringing, and stopping it from the PC")
+        said = "is looking for this phone" in sh("dumpsys notification --noredact", check=False)
+        loud = players()
+        if not loud:
+            print("\n".join(n for n in sh("dumpsys audio", check=False).splitlines() if "piid" in n or "USAGE_ALARM" in n)[-3000:])
+            print(sh("logcat -d | grep -iE 'ringtone|mediaplayer' | tail -15", check=False))
+        d.send(cmd="app", id=phone, body={"k": "ring", "on": False})
+        time.sleep(2)
+        after = players()
+        print("   ring:", said, loud[:1], flush=True)
+        assert said, "no notification for the ringing phone"
+        assert loud, "the phone did not ring"
+        assert not after, "it kept ringing"
+        ok("ringing, and stopping it from the PC")
 
-    sh(f"am start -W -n {PKG}/.MainActivity")
-    tap("Touchpad")
-    time.sleep(1.5)
-    shot("8-touchpad")
-    sh("input swipe 300 800 700 1000 300")
-    sh("input keyevent BACK")
+        sh(f"am start -W -n {PKG}/.MainActivity")
+        tap("Touchpad")
+        time.sleep(1.5)
+        shot("8-touchpad")
+        sh("input swipe 300 800 700 1000 300")
+        sh("input keyevent BACK")
     find("Send files")
     sh("input keyevent BACK")
     find("Your devices")
@@ -672,7 +677,8 @@ try:
     time.sleep(0.5)
     shot("9-settings")
 
-    screen_control(d, phone)
+    if part != "daily":
+        screen_control(d, phone)
 
     # In the background with the screen off, for long enough to show up as CPU time.
     sh("cmd statusbar expand-notifications")
@@ -695,13 +701,14 @@ try:
     assert t["status"] == "done", t
     ok("still reachable with the screen off")
     print(f"MEASURED {(b - a) * 10} ms of CPU in 60 s idle")
-    # Lose Wi-Fi. The phone falls back to its other network and has to find the PC again.
-    while not d.q.empty():
-        d.q.get()
-    sh("svc wifi disable")
-    start = time.time()
-    d.wait("reconnecting", lambda e: e["ev"] == "connected", 60)
-    ok(f"reconnected by itself, {time.time() - start:.0f} s after losing Wi-Fi")
+    if part != "screen":
+        # Lose Wi-Fi. The phone falls back to its other network and has to find the PC again.
+        while not d.q.empty():
+            d.q.get()
+        sh("svc wifi disable")
+        start = time.time()
+        d.wait("reconnecting", lambda e: e["ev"] == "connected", 60)
+        ok(f"reconnected by itself, {time.time() - start:.0f} s after losing Wi-Fi")
     print("MEASURED", re.search(r"TOTAL PSS:.*", sh(f"dumpsys meminfo {PKG}"))[0])
     crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)
     assert not crash, crash

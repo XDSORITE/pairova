@@ -15,6 +15,10 @@ permissions:
 
 jobs:
   emulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [daily, screen]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +49,7 @@ jobs:
           disk-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: timeout 1500 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try
+          script: timeout 1500 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try ${{ matrix.part }}
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: try-phone, path: try/* }
+        with: { name: "try-phone-${{ matrix.part }}", path: try/* }

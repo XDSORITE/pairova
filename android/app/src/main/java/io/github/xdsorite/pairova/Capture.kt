@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.util.Log
 import android.view.Display
 import android.view.Surface
 import java.nio.ByteBuffer
@@ -59,7 +60,8 @@ class Capture(
     private var giveUp = 0L
     private var firstUs = -1L
 
-    init {
+    /** Separate from the constructor, so the thread never sees a half-made object. */
+    fun begin() {
         on.post {
             if (open()) {
                 displays.registerDisplayListener(turned, on)
@@ -172,7 +174,7 @@ class Capture(
                     m.resize(w, h, dpi)
                     m.surface = s
                 }
-            }.isSuccess
+            }.onFailure { Log.w("Pairova", "no ${w}x$h picture from ${c.name}", it) }.isSuccess
             if (worked) break
             if (codec == null) c.release() else shut()
             shrink *= 0.75f
@@ -234,6 +236,7 @@ class Capture(
 
         override fun onError(c: MediaCodec, e: MediaCodec.CodecException) {
             if (c !== codec) return
+            Log.w("Pairova", "the encoder failed", e)
             shrink *= 0.75f
             restart()
         }

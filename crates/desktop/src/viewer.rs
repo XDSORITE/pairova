@@ -266,10 +266,8 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     wire(&app);
     let r = app.run().map_err(|e| e.to_string());
     let last = V.take();
+    // The daemon tells the phone to stop when we disconnect.
     if let Some(v) = &last {
-        if v.waiting || v.feed.is_some() {
-            v.tell("stop", Value::Null);
-        }
         if let Some(f) = &v.feed {
             f.end();
         }

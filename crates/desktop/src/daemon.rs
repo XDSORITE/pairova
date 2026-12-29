@@ -378,7 +378,10 @@ impl Daemon {
                 self.clients.insert(n, Client { tx, subscribed: false, window: false, viewer: None });
             }
             ipc::FromClient::Closed(n) => {
-                self.clients.remove(&n);
+                // Also when the viewer was killed while the phone was still asking.
+                if let Some(id) = self.clients.remove(&n).and_then(|c| c.viewer) {
+                    self.app(Some(&id), json!({"k": "screen", "op": "stop"}));
+                }
             }
             ipc::FromClient::Line(n, v) => {
                 if v["cmd"].is_string() {

@@ -83,7 +83,7 @@ export component Viewer inherits Window {
             Action { text: "Back"; enabled: root.live && root.touch; clicked => { root.key("back"); } }
             Action { text: "Home"; enabled: root.live && root.touch; clicked => { root.key("home"); } }
             Action { text: "Recents"; enabled: root.live && root.touch; clicked => { root.key("recents"); } }
-            Action { text: "Stop"; clicked => { root.stop(); } }
+            Action { text: root.again ? "Close" : "Stop"; clicked => { root.stop(); } }
         }
     }
 }

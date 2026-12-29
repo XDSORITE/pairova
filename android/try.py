@@ -123,6 +123,95 @@ def app(k, op=None):
     return lambda e: e["ev"] == "app" and e["body"]["k"] == k and (op is None or e["body"].get("op") == op)
 
 
+def middle(n):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def screen_control(d, phone):
+    """From the settings page: the setting, Android's question, touch, typing and Stop. Not the video."""
+    def pc(op, **k):
+        d.send(cmd="app", id=phone, body={"k": "screen", "op": op, **k})
+
+    def says(*ops):
+        return d.wait("screen " + " or ".join(ops), lambda e: app("screen")(e) and e["body"]["op"] in ops)["body"]
+
+    allow = "Start|Start now|Share screen|Share entire screen"
+    pc("start", max=1600, fps=60)
+    assert says("off", "asking")["op"] == "off", "it is off until someone turns it on"
+    ok("screen control is off by default")
+    tap("Let paired computers control this phone", scroll=4)
+    find("Accessibility settings")
+    shot("9-screen-setting")
+
+    pc("start", max=1600, fps=60)
+    says("asking")
+    find(allow, 20)
+    shot("9-screen-question")
+    tap("Cancel")
+    assert says("denied", "started")["op"] == "denied"
+    ok("saying no")
+
+    # The dialog has a text field that stays put, which makes it a good place to type.
+    svc = f"{PKG}/{PKG}.ControlService"
+    sh(f"settings put secure enabled_accessibility_services {svc}")
+    sh("settings put secure accessibility_enabled 1")
+    sh("input swipe 360 500 360 1400 200"); sh("input swipe 360 500 360 1400 200")
+    tap("Back")
+    tap("Add by IP address", scroll=2)
+    find("Add a device by IP address")
+    field = middle(next(n for n in nodes() if n.get("class", "").endswith("EditText")))
+    pc("touch", a="down", x=0.5, y=0.5)  # not approved yet, so this must do nothing
+    pc("start", max=1600, fps=60)
+    says("asking")
+    yes = middle(find(allow, 20))
+    # Reading the screen for this test pauses accessibility services. Give ours time to come back.
+    time.sleep(4)
+    sh(f"input tap {yes[0]} {yes[1]}")
+    b = says("started", "denied", "ended")
+    assert b == {"k": "screen", "op": "started", "touch": True}, b
+    ok("approved session started, with touch")
+    time.sleep(1)
+    at = {"x": field[0] / 720, "y": field[1] / 1600}
+    pc("touch", a="down", **at)
+    pc("touch", a="up", **at)
+    time.sleep(1.5)
+    pc("text", text="10.1.2.34")
+    pc("key", key="backspace")
+    time.sleep(1)
+    typed = [n.get("text") for n in nodes() if n.get("class", "").endswith("EditText")]
+    shot("9-screen-typed")
+    assert typed == ["10.1.2.3"], typed
+    ok("tapped a field and typed into it from the PC")
+    time.sleep(3)
+    pc("key", key="home")
+    time.sleep(2)
+    top = sh("dumpsys activity activities | grep -m1 ResumedActivity")
+    assert PKG not in top, top
+    ok("home key from the PC")
+    sh("cmd statusbar expand-notifications")
+    time.sleep(1.5)
+    shot("9-screen-notification")
+    tap("Stop")
+    says("ended")
+    time.sleep(1)
+    assert "isForeground=true" not in sh(f"dumpsys activity services {PKG}/.ScreenService", check=False), "still running"
+    ok("Stop in the notification ends it")
+
+    sh("cmd statusbar collapse")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    pc("start", max=800, fps=30)
+    says("asking")
+    tap(allow)
+    says("started")
+    sh("input keyevent SLEEP")
+    says("ended")
+    ok("locking the phone ends it")
+    sh("input keyevent WAKEUP")
+    sh("wm dismiss-keyguard")
+    sh("settings delete secure enabled_accessibility_services")
+
+
 home = tempfile.mkdtemp()
 env = os.environ | {"HOME": home, "PAIROVA_CONFIG": home + "/c", "PAIROVA_PORT": PORT, "DBUS_SESSION_BUS_ADDRESS": "none", "PAIROVA_DEBUG": "1"}
 for v in ("DISPLAY", "WAYLAND_DISPLAY"):
@@ -268,6 +357,8 @@ try:
     tap("Settings")
     time.sleep(0.5)
     shot("9-settings")
+
+    screen_control(d, phone)
 
     # In the background with the screen off, for long enough to show up as CPU time.
     sh("cmd statusbar expand-notifications")

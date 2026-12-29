@@ -10,6 +10,7 @@ import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.ByteBuffer
 
 class App : Application() {
     override fun onCreate() {
@@ -43,6 +44,12 @@ object Core {
     private external fun nativeStart(dir: String, downloads: String, name: String): Boolean
     private external fun nativeSend(json: String)
     private external fun nativeStop()
+
+    // The video link. `data` must be a direct buffer, starting at its first byte.
+    external fun nativeScreenOpen(id: String)
+    /** 0 is queued, 1 is dropped until the next key frame, 2 is nobody there yet, 3 is over. */
+    external fun nativeScreenPush(kind: Int, key: Boolean, ms: Int, data: ByteBuffer, size: Int): Int
+    external fun nativeScreenClose()
 
     fun start(): Boolean {
         if (running) return true

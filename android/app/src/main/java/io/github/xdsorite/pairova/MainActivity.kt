@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -141,6 +142,12 @@ class MainActivity : Activity() {
 
     private fun list() {
         head("Pairova", side = button("Settings") { go("settings") })
+        Screen.viewer?.let { v ->
+            page.put(card {
+                put(label("${v.name} can see this phone", 17f, bold = true))
+                put(button("Stop", true) { Screen.end(); render() }, 12, wide = false)
+            }, 14)
+        }
         val offers = Core.offers.values.toList()
         offers.forEach { o ->
             page.put(card {
@@ -297,7 +304,9 @@ class MainActivity : Activity() {
             opt("auto_accept", "Accept files automatically", "Files from paired devices go straight to Download/Pairova.")
             opt("notifications", "Share notifications", "Shows this phone's notifications on your computers.")
             opt("media", "Share media controls", "Lets your computers pause, skip and change the volume here.")
+            put(option("Let paired computers control this phone", "This phone asks you every time, and shows a Stop button while a computer is connected.", s.optBoolean("screen")) { control(it) }, 8)
         }, 12)
+        if (s.optBoolean("screen")) touch()
         page.put(card {
             put(label("Permissions", 17f, bold = true))
             put(button("Review") { go("setup") }, 10, wide = false)
@@ -307,6 +316,27 @@ class MainActivity : Activity() {
         page.put(button("Source code") { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XDSORITE/pairova"))) }, 8, wide = false)
         page.put(button("Stop Pairova") { stopService(Intent(this, LinkService::class.java)); finishAndRemoveTask() }, 8, wide = false)
     }
+
+    private fun control(on: Boolean) {
+        if (on && !Screen.canShow(this)) {
+            // The Stop button lives in a notification.
+            Toast.makeText(this, "Allow Pairova's notifications first", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            return render()
+        }
+        Core.set("screen", on)
+    }
+
+    private fun touch() = page.put(card {
+        val on = ControlService.allowed(context)
+        put(label("Touch and typing", 17f, bold = true))
+        put(label(if (on) "On. A computer you approve can tap, scroll and type here." else "Off. Computers can only watch. To change that, open accessibility settings, choose Pairova and turn it on. Pairova uses it only to tap, scroll and type while a computer you approved is connected.", 14f, R.color.soft), 4)
+        if (!on && Build.VERSION.SDK_INT >= 33) put(label("If Android says the setting is restricted, open App info, tap the three dots, choose Allow restricted settings and try again.", 14f, R.color.soft), 8)
+        put(row {
+            put(button("Accessibility settings", !on) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
+            if (!on && Build.VERSION.SDK_INT >= 33) put(button("App info") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, left = 8)
+        }, 12)
+    }, 12)
 
     private fun askAddress() {
         val e = EditText(this).apply { hint = "192.168.1.20"; isSingleLine = true; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI }

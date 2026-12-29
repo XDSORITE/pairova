@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control">Lets a paired computer tap, scroll and type on this phone, but only after you approve it here, and only until you stop it or lock the phone. Pairova uses this for nothing else.</string>
+</resources>

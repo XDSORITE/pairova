@@ -68,6 +68,7 @@ class LinkService : Service() {
         when (i?.action) {
             "answer" -> Core.cmd("answer", "xfer" to i.getStringExtra("xfer"), "accept" to i.getBooleanExtra("yes", false))
             "quiet" -> ring(false)
+            "screen_no" -> Screen.refuse()
             // Android 14 lets people swipe this away while the service keeps running.
             "again" -> notes.notify(1, status())
             "quit" -> {
@@ -83,6 +84,7 @@ class LinkService : Service() {
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         runCatching { unregisterReceiver(power) }
         phoneMedia?.close()
+        Screen.stop()
         ring(false)
         busy(false)
         Core.stop()
@@ -119,6 +121,7 @@ class LinkService : Service() {
     private val events: (JSONObject) -> Unit = { e ->
         val id = e.optString("id")
         val name = e.optString("name")
+        Screen.watch(e)
         when (e.optString("ev")) {
             "state" -> updateStatus()
             "connected" -> {
@@ -152,6 +155,7 @@ class LinkService : Service() {
             "ring" -> ring(b.optBoolean("on"), name)
             "notify" -> if (b.optString("op") == "dismiss") NotesService.dismiss(b.optString("key"))
             "media" -> if (Core.settings.optBoolean("media")) phoneMedia?.handle(b)
+            "screen" -> Screen.handle(this, id, name, b)
             "url" -> {
                 val u = Uri.parse(b.optString("url"))
                 if (u.scheme == "https" || u.scheme == "http") {
@@ -293,6 +297,7 @@ class LinkService : Service() {
             m.createNotificationChannels(listOf(
                 NotificationChannel("link", "Connection", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel("progress", "Transfers in progress", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel("screen", "Screen control", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel("alerts", "Files, links and pairing", NotificationManager.IMPORTANCE_HIGH),
             ))
         }

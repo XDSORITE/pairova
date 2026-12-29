@@ -1073,9 +1073,9 @@ def restricted():
     sh("input keyevent HOME")
 
 
-MORE = [fingers, password, same_name, from_notification, phone_call, other_capture]
+MORE = [fingers, password, from_notification, phone_call, other_capture, network_gone]
 LONG = [ten_sessions, slow_network]
-LINKS = [network_gone, unpaired]
+LINKS = [same_name, unpaired]
 
 
 def more(d, phone):
@@ -1094,7 +1094,7 @@ def more(d, phone):
             print(f"FAIL {f.__name__}: {type(e).__name__} {e} at line {e.__traceback__ and [x.lineno for x in traceback.extract_tb(e.__traceback__)]}", flush=True)
             shot(f"failed-{f.__name__}")
             pc("stop")
-            sh("cmd statusbar collapse", check=False)
+            sh("cmd statusbar collapse; svc wifi enable; svc data enable", check=False)
             time.sleep(65)  # a request that was taken back means a rest
             while not d.q.empty():
                 d.q.get()

@@ -33,12 +33,14 @@ class ScreenService : Service() {
         when (i?.action) {
             "stop" -> Screen.end()
             // Android 14 lets people swipe this away while the session keeps running.
-            "again" -> if (Screen.viewer != null) getSystemService(NotificationManager::class.java).notify(8, note())
+            "again" -> renew()
             else -> begin()
         }
         if (Screen.viewer == null) stopSelf()
         return START_NOT_STICKY
     }
+
+    fun renew() { if (Screen.viewer != null) getSystemService(NotificationManager::class.java).notify(8, note()) }
 
     private fun begin() {
         if (capture != null) return

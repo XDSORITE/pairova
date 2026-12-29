@@ -24,12 +24,12 @@ import kotlin.math.abs
  * windows at all; older versions need that to put text into the field that has the cursor.
  */
 class ControlService : AccessibilityService() {
-    override fun onServiceConnected() { on = this }
+    override fun onServiceConnected() { on = this; Screen.touchChanged() }
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
     override fun onInterrupt() {}
     override fun onUnbind(i: Intent?): Boolean { gone(); return false }
     override fun onDestroy() { gone(); super.onDestroy() }
-    private fun gone() { if (on === this) on = null }
+    private fun gone() { if (on === this) { on = null; Screen.touchChanged() } }
 
     // Touch. Android plays one piece of a gesture at a time, and a new piece cancels a running one.
     // So steps wait here, and each piece starts when the one before it has finished.
@@ -123,7 +123,7 @@ class ControlService : AccessibilityService() {
     private var wheelX = 0
     private var wheelY = 0
 
-    /** Positive is down and right, like a wheel on a computer. */
+    /** In notches. Positive is up and left. */
     fun scroll(x: Int, y: Int, dx: Float, dy: Float) {
         if (down) return
         wheelX = x
@@ -133,7 +133,7 @@ class ControlService : AccessibilityService() {
         next()
     }
 
-    /** Turn what the wheel has collected into one swipe the other way. */
+    /** Turn what the wheel has collected into one swipe, which drags the page along. */
     private fun wheel() {
         val notch = 72 * resources.displayMetrics.density
         val upright = abs(turnY) >= abs(turnX)
@@ -146,7 +146,7 @@ class ControlService : AccessibilityService() {
         val size = if (upright) m.heightPixels else m.widthPixels
         val low = size / 10
         val high = size - low
-        val way = (-turn * notch).toInt().coerceIn(-size * 6 / 10, size * 6 / 10)
+        val way = (turn * notch).toInt().coerceIn(-size * 6 / 10, size * 6 / 10)
         val start = (if (upright) wheelY else wheelX).coerceIn(low - minOf(way, 0), high - maxOf(way, 0))
         val path = Path().apply {
             if (upright) { moveTo(wheelX.toFloat(), start.toFloat()); lineTo(wheelX.toFloat(), (start + way).toFloat()) }

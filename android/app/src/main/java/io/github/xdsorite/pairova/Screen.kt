@@ -122,6 +122,13 @@ object Screen {
         tell(v.id, "started", "touch" to (ControlService.on != null))
     }
 
+    /** The person turned the accessibility service on or off in the middle of a session. */
+    fun touchChanged() {
+        val v = viewer ?: return
+        if (service?.capture?.linked == true) tell(v.id, "started", "touch" to (ControlService.on != null))
+        service?.renew()
+    }
+
     fun end() {
         val v = viewer ?: return
         viewer = null

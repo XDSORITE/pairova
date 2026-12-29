@@ -207,6 +207,10 @@ class Capture(
         setInteger(MediaFormat.KEY_FRAME_RATE, fps)
         setFloat("max-fps-to-encoder", fps.toFloat()) // has a name in the SDK only since Android 10
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
+        // Written into the video, so the computer turns it back into the same colours.
+        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+        setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
         // Sharpens the picture after movement stops. Android ends the repeats after a few frames.
         setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
         setInteger(MediaFormat.KEY_PRIORITY, 0)

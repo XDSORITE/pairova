@@ -5,6 +5,7 @@ import os
 import queue
 import re
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -128,88 +129,329 @@ def middle(n):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
+def screenshot():
+    """The phone's screen as (width, height, rows of RGB)."""
+    f = f"{home}/now.png"
+    open(f, "wb").write(adb("exec-out", "screencap", "-p", raw=True))
+    return pixels(["-i", f])
+
+
+def pixels(source):
+    """The last picture that ffmpeg finds."""
+    r = subprocess.run(["ffmpeg", "-v", "error", *source, "-f", "image2pipe", "-c:v", "ppm", "-"], capture_output=True, timeout=60)
+    at = r.stdout.rfind(b"P6\n")
+    assert at >= 0, r.stderr.decode()[-500:]
+    size, _, data = r.stdout[at + 3:].split(b"\n", 2)
+    w, h = map(int, size.split())
+    return w, h, data
+
+
+def differ(a, b):
+    """Average difference of two pictures at a grid of places, 0 to 255. Sizes may differ."""
+    total = n = 0
+    for y in range(8, 96, 2):  # not the clock at the top
+        for x in range(2, 98, 3):
+            p, q = [(h * y // 100 * w + w * x // 100) * 3 for w, h, _ in (a, b)]
+            total += sum(abs(i - j) for i, j in zip(a[2][p:p + 3], b[2][q:q + 3]))
+            n += 3
+    return total / n
+
+
+class Video:
+    """The packets of the phone's screen, the way the viewer gets them from the service."""
+    def __init__(self, phone):
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.connect(home + "/c/pairova.sock")
+        self.s.sendall((json.dumps({"do": "screen", "id": phone}) + "\n").encode())
+        self.got, self.over = [], False
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        f = self.s.makefile("rb")
+        while len(h := f.read(12)) == 12:
+            kind, flags, zero, n, ms = struct.unpack(">BBHII", h)
+            assert kind in (1, 2) and flags < 2 and zero == 0 and n <= 4 << 20, h
+            self.got.append((kind, flags, ms, f.read(n)))
+        self.over = True
+
+    def until(self, what, f, t=15):
+        end = time.time() + t
+        while not f():
+            if time.time() > end:
+                details()
+                raise SystemExit(f"FAIL {what}, after {[(k, b, m, len(p)) for k, b, m, p in self.got][-20:]}")
+            time.sleep(0.05)
+
+    def size(self):
+        return [struct.unpack(">HH", p) for k, _, _, p in self.got if k == 1][-1]
+
+    def picture(self, name=None):
+        """Decode from the last key frame."""
+        got = list(self.got)
+        first = max(i for i, p in enumerate(got) if p[0] == 2 and p[1])
+        f = f"{home}/clip.h264"
+        open(f, "wb").write(b"".join(p for k, _, _, p in got[first:] if k == 2))
+        pic = pixels(["-f", "h264", "-i", f])
+        if name:
+            w, h, data = pic
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-", f"{out}/{name}.png"], input=data, check=True)
+        return pic
+
+
+def cost():
+    pid = sh(f"pidof {PKG}")
+    return int(re.search(r"TOTAL PSS:\s*(\d+)", sh(f"dumpsys meminfo {PKG}"))[1]) // 1024, int(sh(f"ls /proc/{pid}/task | wc -l"))
+
+
+def ticks():
+    f = sh(f"cat /proc/{sh(f'pidof {PKG}')}/stat").rsplit(")", 1)[1].split()
+    return int(f[11]) + int(f[12])
+
+
+def asleep(seconds):
+    """CPU time in ms in the background with the screen off, then memory in MB and threads."""
+    sh("input keyevent HOME")
+    sh("input keyevent SLEEP")
+    time.sleep(8)
+    a = ticks()
+    time.sleep(seconds)
+    b = ticks()
+    r = (b - a) * 10, *cost()
+    sh("input keyevent WAKEUP")
+    sh("wm dismiss-keyguard")
+    time.sleep(2)
+    return r
+
+
 def screen_control(d, phone):
-    """From the settings page: the setting, Android's question, touch, typing and Stop. Not the video."""
+    """Seeing and controlling the phone, from the setting to the viewer's window."""
     def pc(op, **k):
         d.send(cmd="app", id=phone, body={"k": "screen", "op": op, **k})
 
-    def says(*ops):
-        return d.wait("screen " + " or ".join(ops), lambda e: app("screen")(e) and e["body"]["op"] in ops)["body"]
+    def says(*ops, t=30):
+        return d.wait("screen " + " or ".join(ops), lambda e: app("screen")(e) and e["body"]["op"] in ops, t)["body"]
 
-    allow = "Start|Start now|Share screen"
+    def poke(x, y):
+        pc("touch", a="down", x=x, y=y)
+        pc("touch", a="up", x=x, y=y)
+
+    def seen(text):
+        return any(re.fullmatch(text, n.get("text", "")) for n in nodes())
+
+    def approve():
+        """Press the button in Android's question, as the person at the phone."""
+        yes = middle(find("Start|Start now|Share screen", 20))
+        # Reading the screen for this test pauses accessibility services. Give ours time to come back.
+        time.sleep(4)
+        sh(f"input tap {yes[0]} {yes[1]}")
+        b = says("started", "denied", "ended")
+        assert b == {"k": "screen", "op": "started", "touch": True}, b
+
+    def front():
+        sh(f"am start -W -n {PKG}/.MainActivity")
+
+    # The PC can't reach an emulator by itself, so lead that one connection through adb.
+    adb("forward", "tcp:47111", f"tcp:{PORT}")
+    rule = ["OUTPUT", "-d", "10.0.2.0/24", "-p", "tcp", "--dport", PORT, "-j", "REDIRECT", "--to-ports", "47111"]
+    subprocess.run(["sudo", "iptables", "-t", "nat", "-A", *rule], check=True)
+
+    before = asleep(40)
+    print(f"MEASURED before any session: {before[0]} ms of CPU in 40 s, {before[1]} MB, {before[2]} threads")
+    front()
+    find("Settings")
     pc("start", max=1600, fps=60)
     assert says("off", "asking")["op"] == "off", "it is off until someone turns it on"
-    ok("screen control is off by default")
+    v = Video(phone)
+    v.until("the link should be refused", lambda: v.over)
+    assert not v.got
+    ok("off by default, for the question and for the link")
     tap("Let paired computers control this phone", scroll=4)
     find("Touch and typing")
-    shot("9-screen-setting")
+    shot("11-screen-setting")
 
     pc("start", max=1600, fps=60)
     says("asking")
-    find(allow, 20)
-    shot("9-screen-question")
+    find("Start|Start now|Share screen", 20)
+    shot("12-screen-question")
     tap("Cancel")
     assert says("denied", "started")["op"] == "denied"
     ok("saying no")
 
-    # The dialog has a text field that stays put, which makes it a good place to type.
     svc = f"{PKG}/{PKG}.ControlService"
     sh(f"settings put secure enabled_accessibility_services {svc}")
     sh("settings put secure accessibility_enabled 1")
-    sh("input swipe 360 500 360 1400 200"); sh("input swipe 360 500 360 1400 200")
+    for _ in range(3):
+        sh("input swipe 360 500 360 1400 200")
     tap("Back")
+    x, y = middle(find("Settings"))
+    time.sleep(4)
+    poke(x / 720, y / 1600)
+    time.sleep(1.5)
+    assert not seen("This phone's name"), "touch worked without approval"
+    ok("touch does nothing before approval")
+
+    # First the raw packets.
+    pc("start", max=1600, fps=60)
+    says("asking")
+    approve()
+    t = time.time()
+    v = Video(phone)
+    v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
+    print(f"MEASURED first picture {time.time() - t:.2f} s after connecting")
+    assert v.got[0][0] == 1 and v.size() == (720, 1600), v.got[0]
+    first = next(p for p in v.got if p[0] == 2)
+    assert first[1] == 1 and first[3][:5].lstrip(b"\0")[:2] in (b"\x01\x67", b"\x01\x27"), first[3][:20]
+    time.sleep(1.5)
+    a = v.picture("13-screen-list")
+    off = differ(a, screenshot())
+    print(f"MEASURED the decoded picture is {off:.1f} of 255 away from the real screen")
+    assert a[:2] == (720, 1600) and off < 6
+    ok("size, key frame, and the right picture and colours")
+
+    n = len(v.got)
+    poke(x / 720, y / 1600)
+    v.until("no new picture after a tap", lambda: len(v.got) > n)
+    time.sleep(2)
+    b = v.picture("14-screen-settings")
+    assert differ(a, b) > 8 and differ(b, screenshot()) < 6, (differ(a, b), differ(b, screenshot()))
+    ok("a tap from the PC changes the picture")
+    time.sleep(3)
+    n, c = sum(len(p[3]) for p in v.got), ticks()
+    time.sleep(10)
+    print(f"MEASURED still screen: {sum(len(p[3]) for p in v.got) - n} bytes and {(ticks() - c) * 10} ms of CPU in 10 s")
+    keys = sum(p[1] for p in v.got)
+    pc("key_frame")
+    v.until("no key frame on request", lambda: sum(p[1] for p in v.got) > keys)
+    ok("a still screen gives a key frame when asked")
+
+    pc("scroll", x=0.5, y=0.5, dx=0, dy=-9)
+    time.sleep(2)
+    assert differ(b, v.picture()) > 4, "nothing moved"
+    assert seen("Source code|Stop Pairova"), "scrolled the wrong way"
+    ok("scrolling")
+
+    sh("cmd window user-rotation lock 1")
+    v.until("no new size after turning", lambda: v.size() == (1600, 720))
+    turned = [i for i, p in enumerate(v.got) if p[0] == 1][-1]
+    v.until("no key frame after turning", lambda: any(p[0] == 2 for p in v.got[turned:]))
+    assert next(p for p in v.got[turned:] if p[0] == 2)[1] == 1
+    for _ in range(4):
+        sh("input swipe 800 250 800 650 200")
+    x1, y1 = middle(find("Back"))
+    time.sleep(4)
+    side = v.picture("15-screen-turned")
+    assert side[:2] == (1600, 720) and differ(side, screenshot()) < 6, (side[:2], differ(side, screenshot()))
+    poke(x1 / 1600, y1 / 720)
+    find("Your devices")
+    ok("turned on its side, and touch still lands in the right place")
+    sh("cmd window user-rotation lock 0")
+    v.until("no size after turning back", lambda: v.size() == (720, 1600))
+
+    sh("cmd statusbar expand-notifications")
+    time.sleep(1.5)
+    shot("16-screen-notification")
+    tap("Stop")
+    says("ended")
+    v.until("the link stays open", lambda: v.over, 5)
+    sh("cmd statusbar collapse")
+    ok("Stop in the notification ends it")
+    front()
+    assert seen("Your devices")
+    time.sleep(4)
+    poke(x / 720, y / 1600)
+    time.sleep(1.5)
+    assert not seen("This phone's name"), "touch worked after the end"
+    ok("touch does nothing after the end")
+
+    # Then the window that people use. The dialog has a text field that stays put.
     tap("Add by IP address", scroll=2)
     find("Add a device by IP address")
     field = middle(next(n for n in nodes() if n.get("class", "").endswith("EditText")))
-    pc("touch", a="down", x=0.5, y=0.5)  # not approved yet, so this must do nothing
-    pc("start", max=1600, fps=60)
-    says("asking")
-    yes = middle(find(allow, 20))
-    # Reading the screen for this test pauses accessibility services. Give ours time to come back.
-    time.sleep(4)
-    sh(f"input tap {yes[0]} {yes[1]}")
-    b = says("started", "denied", "ended")
-    assert b == {"k": "screen", "op": "started", "touch": True}, b
-    ok("approved session started, with touch")
-    time.sleep(1)
-    at = {"x": field[0] / 720, "y": field[1] / 1600}
-    pc("touch", a="down", **at)
-    pc("touch", a="up", **at)
-    time.sleep(1.5)
-    pc("text", text="10.1.2.34")
-    pc("key", key="backspace")
-    time.sleep(1)
-    typed = [n.get("text") for n in nodes() if n.get("class", "").endswith("EditText")]
-    shot("9-screen-typed")
-    assert typed == ["10.1.2.3"], typed
-    ok("tapped a field and typed into it from the PC")
-    time.sleep(3)
-    pc("key", key="home")
+    screen = subprocess.Popen(["Xvfb", ":77", "-screen", "0", "900x900x24"], stderr=subprocess.DEVNULL)
     time.sleep(2)
-    top = sh("dumpsys activity activities | grep -m1 ResumedActivity")
-    assert PKG not in top, top
-    ok("home key from the PC")
-    sh("cmd statusbar expand-notifications")
-    time.sleep(1.5)
-    shot("9-screen-notification")
-    tap("Stop")
-    says("ended")
-    time.sleep(1)
-    assert "isForeground=true" not in sh(f"dumpsys activity services {PKG}/.ScreenService", check=False), "still running"
-    ok("Stop in the notification ends it")
+    x11 = env | {"DISPLAY": ":77"}
+    viewer = subprocess.Popen([binary, "screen", phone], env=x11)
 
-    sh("cmd statusbar collapse")
-    sh(f"am start -W -n {PKG}/.MainActivity")
-    pc("start", max=800, fps=30)
-    says("asking")
-    tap(allow)
-    says("started")
-    sh("input keyevent SLEEP")
-    says("ended")
-    ok("locking the phone ends it")
+    def xdo(*a):
+        return subprocess.run(["xdotool", *map(str, a)], env=x11, check=True, capture_output=True, timeout=30).stdout.decode()
+
+    def window(name=None):
+        w, h, data = pixels(["-f", "x11grab", "-video_size", "900x900", "-i", ":77", "-frames:v", "1"])
+        if name:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "900x900", "-i", "-", f"{out}/{name}.png"], input=data, check=True)
+        return w, h, data
+    try:
+        says("asking")
+        approve()
+        time.sleep(4)
+        wid = xdo("search", "--onlyvisible", "--pid", viewer.pid).split()[-1]
+        g = dict(n.split("=") for n in xdo("getwindowgeometry", "--shell", wid).split() if "=" in n)
+        wx, wy, ww = int(g["X"]), int(g["Y"]), int(g["WIDTH"])
+        _, _, data = window("17-viewer")
+        # The picture sits in the middle with black beside it.
+        line = [data[((wy + 200) * 900 + wx + i) * 3:][:3] for i in range(ww)]
+        lit = [i for i, p in enumerate(line) if sum(p) > 12]
+        left, wide = lit[0], lit[-1] - lit[0] + 1
+        print(f"   viewer window {g}, picture {left}+{wide}")
+        xdo("windowfocus", wid)
+        xdo("mousemove", wx + left + wide * field[0] // 720, wy + wide * field[1] // 720)
+        xdo("click", 1)
+        time.sleep(2)
+        xdo("type", "--delay", 80, "10.1.2.34")
+        xdo("key", "BackSpace")
+        time.sleep(2)
+        window("18-viewer-typed")
+        shot("18-screen-typed")
+        typed = [n.get("text") for n in nodes() if n.get("class", "").endswith("EditText")]
+        assert typed == ["10.1.2.3"], typed
+        ok("clicked and typed in the viewer's window")
+        time.sleep(4)
+        for _ in range(3):
+            pc("key", key="home")
+            time.sleep(1.5)
+        top = sh("dumpsys activity activities | grep -m1 ResumedActivity")
+        assert PKG not in top, top
+        ok("home key")
+        sh("input keyevent SLEEP")
+        says("ended")
+        time.sleep(1)
+        window("19-viewer-ended")
+        assert viewer.poll() is None, "the viewer crashed"
+        ok("locking the phone ends it")
+    finally:
+        viewer.terminate()
+        viewer.wait(10)
+        screen.terminate()
+
     sh("input keyevent WAKEUP")
     sh("wm dismiss-keyguard")
+    sh("input keyevent HOME")
+    front()
+    if seen("Add a device by IP address"):
+        tap("Cancel")
+    pc("start", max=800, fps=30)
+    says("asking")
+    approve()
+    v = Video(phone)
+    v.until("no smaller picture", lambda: any(k == 2 for k, *_ in v.got))
+    assert max(v.size()) <= 800, v.size()
+    tap("Settings")
+    tap("Let paired computers control this phone", scroll=4)
+    says("ended")
+    v.until("the link stays open", lambda: v.over, 5)
+    pc("start", max=800, fps=30)
+    assert says("off", "asking")["op"] == "off"
+    ok("turning the setting off ends it, and it stays off")
+
+    after = asleep(40)
+    print(f"MEASURED after four sessions: {after[0]} ms of CPU in 40 s, {after[1]} MB, {after[2]} threads")
+    names = sh(f"cat /proc/$(pidof {PKG})/task/*/comm")
+    assert "pairova-screen" not in names, names
+    assert after[0] <= before[0] + 100 and after[1] <= before[1] + 15, (before, after)
+    ok("as light as before once it is over")
     sh("settings delete secure enabled_accessibility_services")
+    subprocess.run(["sudo", "iptables", "-t", "nat", "-D", *rule], check=True)
+    front()
 
 
 home = tempfile.mkdtemp()
@@ -370,10 +612,6 @@ try:
     sh("input keyevent SLEEP")
     pid = sh(f"pidof {PKG}")
     time.sleep(5)
-
-    def ticks():
-        f = sh(f"cat /proc/{pid}/stat").rsplit(")", 1)[1].split()
-        return int(f[11]) + int(f[12])
 
     a = ticks()
     time.sleep(60)

@@ -30,9 +30,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo rm -rf /usr/share/dotnet /opt/ghc "$ANDROID_HOME/ndk"
+          # To look through the viewer's window and at the video.
+          sudo apt-get update -q && sudo apt-get install -y --no-install-recommends xvfb xdotool ffmpeg libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libfontconfig1 fonts-dejavu-core
           tar -C dist -xzf dist/*-linux-x86_64.tar.gz
       - name: Try the app on an emulator
-        timeout-minutes: 22
+        timeout-minutes: 32
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -43,7 +45,7 @@ jobs:
           disk-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: timeout 900 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try
+          script: timeout 1500 python3 -u android/try.py dist/*-android.apk dist/pairova-*/pairova try
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: try-phone, path: try/* }

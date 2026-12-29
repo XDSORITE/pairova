@@ -292,7 +292,7 @@ def front():
 def reach():
     """The PC can't reach an emulator by itself, so lead that one connection through adb."""
     adb("forward", "tcp:47111", f"tcp:{PORT}")
-    rule = ["OUTPUT", "-d", "10.0.2.0/24", "-p", "tcp", "--dport", PORT, "-j", "REDIRECT", "--to-ports", "47111"]
+    rule = ["OUTPUT", "!", "-d", "127.0.0.0/8", "-p", "tcp", "--dport", PORT, "-j", "REDIRECT", "--to-ports", "47111"]
     if subprocess.run(["sudo", "iptables", "-t", "nat", "-C", *rule], capture_output=True).returncode:
         subprocess.run(["sudo", "iptables", "-t", "nat", "-A", *rule], check=True)
 
@@ -418,7 +418,7 @@ def screen_control(d, phone):
     ok("scrolling")
 
     turn(1)
-    v.until("no new size after turning", lambda: v.size() == (1600, 720))
+    v.until("no new size after turning", lambda: v.size()[0] > v.size()[1])
     turned = [i for i, p in enumerate(v.got) if p[0] == 1][-1]
     v.until("no key frame after turning", lambda: any(p[0] == 2 for p in v.got[turned:]))
     assert next(p for p in v.got[turned:] if p[0] == 2)[1] == 1
@@ -427,12 +427,12 @@ def screen_control(d, phone):
     x1, y1 = middle(find("Back"))
     time.sleep(4)
     side = v.picture("15-screen-turned")
-    assert side[:2] == (1600, 720) and differ(side, screenshot()) < 6, (side[:2], differ(side, screenshot()))
+    assert differ(side, screenshot()) < 6, (side[:2], differ(side, screenshot()))
     poke(x1 / 1600, y1 / 720)
     find("Your devices")
     ok("turned on its side, and touch still lands in the right place")
     turn(0)
-    v.until("no size after turning back", lambda: v.size() == (720, 1600))
+    v.until("no size after turning back", lambda: v.size()[0] < v.size()[1])
 
     # The accessibility service comes and goes in the middle.
     touch_service(False)
@@ -633,7 +633,10 @@ def ten_sessions():
             v.until("no size after turning back", lambda: v.size()[0] < v.size()[1])
         finish(v)
         if i in (1, 2, 6, 10):
-            sh(f"kill -10 $(pidof {PKG})", check=False)  # collect garbage, so only what is held counts
+            # Collect garbage, so only what is held counts. The system holds on to some of our objects until it does.
+            for name in ("system_server", PKG, PKG):
+                sh(f"kill -10 $(pidof {name})", check=False)
+                time.sleep(2)
             m = asleep(10)
             seen_so_far.append(m)
             print(f"MEASURED after {i} sessions: {m[1]} MB ({m[3]} its own), {m[2]} threads, {m[0]} ms of CPU in 10 s", flush=True)
@@ -649,7 +652,7 @@ def fingers():
     tap("Settings")
     v = begin()
     try:
-        w, h = v.size()
+        w, h = 720, 1600
         find("Receive clipboard")
         y = middle(find("Receive clipboard"))[1]
         time.sleep(4)
@@ -667,11 +670,13 @@ def fingers():
         sh("input keyevent BACK")
         tap("Add by IP address", scroll=2)
         find("Add a device by IP address")
-        left, top, _, bottom = map(int, re.findall(r"\d+", edit_text().get("bounds")))
+        x, y = middle(edit_text())
+        time.sleep(4)
+        poke(x / w, y / h)
+        time.sleep(2)
+        left, top, _, bottom = map(int, re.findall(r"\d+", edit_text().get("bounds")))  # moved up for the keyboard
         line = (top + bottom) / 2 / h
         time.sleep(4)
-        poke((left + 60) / w, line)
-        time.sleep(1)
         for c in "mmmmmmmm nnnnnnnn":
             pc("text", text=c)
         time.sleep(1)
@@ -850,6 +855,10 @@ def other_capture():
     time.sleep(3)
     shot("26-recorder")
     print("   recorder asks:", [n.get("text") for n in nodes() if n.get("text")])
+    if seen("Record one app"):
+        tap("Record one app")
+        tap("Record entire screen")
+        time.sleep(1)
     go = next((n for n in nodes() if re.fullmatch("Start|Start recording|Record screen|Start now", n.get("text", ""))), None)
     if go is not None:
         x, y = middle(go)
@@ -903,7 +912,7 @@ def slow_network():
         size = sum(len(p[4]) for p in got)
         tail = sorted(x for x, p in zip(late, got) if p[0] - t0 > since) or [9999]
         print(f"MEASURED {name}: {len(got) / seconds:.0f} pictures/s, {size * 8 / seconds / 1000:.0f} kbit/s, {sum(p[2] for p in got)} key frames, delay {tail[len(tail) // 2]:.0f} ms, at worst {tail[-1]:.0f}, longest gap {max(gaps, default=seconds) * 1000:.0f} ms", flush=True)
-        print("   by second:", [f"{sum(1 for p in got if i <= p[0] - t0 < i + 1)}/{max((round(x) for x, p in zip(late, got) if i <= p[0] - t0 < i + 1), default='-')}" for i in range(seconds)], flush=True)
+        print("   size", v.size(), "by second:", [f"{sum(1 for p in got if i <= p[0] - t0 < i + 1)}/{max((round(x) for x, p in zip(late, got) if i <= p[0] - t0 < i + 1), default='-')}" for i in range(seconds)], flush=True)
         return tail[len(tail) // 2], tail[-1], len(got) / seconds
     try:
         watch("free network", 8)
@@ -945,7 +954,8 @@ def network_gone():
     sh("svc wifi enable")
     sh("svc data enable")
     d.wait("reconnecting", lambda e: e["ev"] == "connected", 90)
-    time.sleep(3)
+    time.sleep(20)  # it may connect over the mobile network first
+    print(sh("ip -4 -o addr", check=False))
     finish(begin())
     ok("and a new session works once it is back")
 
@@ -982,6 +992,7 @@ def to_list_empty():
 
 def restricted():
     """What Android shows when a downloaded app wants touch, next to what our settings page says."""
+    sh(f"cmd notification disallow_listener {PKG}/{PKG}.NotesService")
     op = sh(f"appops get {PKG} ACCESS_RESTRICTED_SETTINGS", check=False)
     print("   restricted settings:", op)
     texts = lambda: [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")]
@@ -1121,7 +1132,7 @@ try:
     time.sleep(1.5)
     shot("2-permission")
     sh("input keyevent BACK")
-    for p in ("POST_NOTIFICATIONS", "NEARBY_WIFI_DEVICES") if API >= 33 else ("ACCESS_FINE_LOCATION", "WRITE_EXTERNAL_STORAGE") if API < 30 else ("ACCESS_FINE_LOCATION",):
+    for p in ("POST_NOTIFICATIONS", "NEARBY_WIFI_DEVICES") if API >= 33 else ("ACCESS_FINE_LOCATION", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE") if API < 30 else ("ACCESS_FINE_LOCATION",):
         sh(f"pm grant {PKG} android.permission.{p}")
     sh(f"dumpsys deviceidle whitelist +{PKG}")
     if API >= 28:

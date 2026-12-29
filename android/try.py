@@ -293,7 +293,8 @@ def approve():
 
 
 def front():
-    sh(f"am start -W -n {PKG}/.MainActivity")
+    # Waiting for it can take forever if it was in front already when the screen came on.
+    sh(f"timeout 30 am start -W -n {PKG}/.MainActivity || am start -n {PKG}/.MainActivity")
 
 
 def reach():
@@ -477,7 +478,7 @@ def screen_control(d, phone):
     sh("cmd statusbar collapse")
     ok("Stop in the notification ends it")
     front()
-    assert seen("Your devices")
+    find("Your devices")
     time.sleep(4)
     poke(x / 720, y / 1600)
     time.sleep(1.5)
@@ -719,9 +720,16 @@ def fingers():
         ok("holding picks a word")
         time.sleep(4)
         # Every key that edits: A B -> "A B\U0001f600x" and back, then around with the arrows.
+        def look(what):
+            time.sleep(1.5)
+            print("   after", what, ascii(edit_text().get("text")), flush=True)
+            shot(f"22-{what}")
+
         pc("text", text="\U0001f600x")
-        for k in ("backspace", "backspace", "left", "left", "delete", "right"):
+        look("text")
+        for i, k in enumerate(("backspace", "backspace", "left", "left", "delete", "right")):
             pc("key", key=k)
+            look(f"{i}-{k}")
         pc("text", text="\u00e9!")
         time.sleep(1.5)
         got = edit_text().get("text")
@@ -982,7 +990,7 @@ def slow_network():
 def network_gone():
     to_list()
     v = begin()
-    sh("svc wifi disable")
+    sh("svc wifi disable || svc wifi disable")
     sh("svc data disable")
     start = time.time()
     ended(v, 45)
@@ -1323,7 +1331,7 @@ try:
         # Lose Wi-Fi. The phone falls back to its other network and has to find the PC again.
         while not d.q.empty():
             d.q.get()
-        sh("svc wifi disable")
+        sh("svc wifi disable || svc wifi disable")
         start = time.time()
         d.wait("reconnecting", lambda e: e["ev"] == "connected", 60)
         ok(f"reconnected by itself, {time.time() - start:.0f} s after losing Wi-Fi")

@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -48,10 +49,16 @@
             </intent-filter>
         </activity>
         <activity android:name=".ClipActivity" android:excludeFromRecents="true" android:exported="false" android:launchMode="singleInstance" android:taskAffinity="" android:theme="@style/Theme.Clear" />
+        <activity android:name=".ScreenActivity" android:excludeFromRecents="true" android:exported="false" android:taskAffinity="" android:theme="@style/Theme.Clear" />
 
         <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".NotesService" android:exported="false" android:label="Pairova" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+        <service android:name=".ScreenService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <service android:name=".ControlService" android:exported="false" android:label="Pairova" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/control" />
         </service>
         <service android:name=".ClipTile" android:exported="true" android:icon="@drawable/ic_note" android:label="Send clipboard" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>

@@ -1,8 +1,8 @@
 //! JNI bridge. Commands go in and events come out as JSON, the same as on the desktop.
 
 use jni::{
-    objects::{GlobalRef, JObject, JString, JValue},
-    sys::{jboolean, JNI_FALSE, JNI_TRUE},
+    objects::{GlobalRef, JByteBuffer, JObject, JString, JValue},
+    sys::{jboolean, jint, JNI_FALSE, JNI_TRUE},
     JNIEnv, JavaVM,
 };
 use pairova_core::{start, Command, Config, Event, Handle, Kind, PORT};
@@ -69,4 +69,42 @@ pub extern "system" fn Java_io_github_xdsorite_pairova_Core_nativeSend<'a>(mut e
 #[no_mangle]
 pub extern "system" fn Java_io_github_xdsorite_pairova_Core_nativeStop<'a>(_: JNIEnv<'a>, _: JObject<'a>) {
     CORE.lock().unwrap().take();
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_xdsorite_pairova_Core_nativeScreenOpen<'a>(mut env: JNIEnv<'a>, _: JObject<'a>, id: JString<'a>) {
+    let id = string(&mut env, &id);
+    if let Some(core) = CORE.lock().unwrap().as_ref() {
+        core.screen_open(&id);
+    }
+}
+
+/// `data` is a direct buffer, so the picture goes from the encoder to the core without a Java copy.
+#[no_mangle]
+pub extern "system" fn Java_io_github_xdsorite_pairova_Core_nativeScreenPush<'a>(
+    env: JNIEnv<'a>,
+    _: JObject<'a>,
+    kind: jint,
+    key: jboolean,
+    ms: jint,
+    data: JByteBuffer<'a>,
+    size: jint,
+) -> jint {
+    const OVER: jint = 3;
+    let (Ok(at), Ok(room), Ok(size)) = (env.get_direct_buffer_address(&data), env.get_direct_buffer_capacity(&data), usize::try_from(size)) else { return OVER };
+    if at.is_null() || size > room {
+        return OVER;
+    }
+    // Clone the handle so that a slow push never blocks a command.
+    let Some(core) = CORE.lock().unwrap().clone() else { return OVER };
+    // SAFETY: the buffer holds at least `size` bytes and the caller keeps it until this returns.
+    let bytes = unsafe { std::slice::from_raw_parts(at, size) };
+    core.screen_push(kind as u8, key != JNI_FALSE, ms as u32, bytes).into()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_xdsorite_pairova_Core_nativeScreenClose<'a>(_: JNIEnv<'a>, _: JObject<'a>) {
+    if let Some(core) = CORE.lock().unwrap().as_ref() {
+        core.screen_close();
+    }
 }

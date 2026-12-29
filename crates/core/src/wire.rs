@@ -52,6 +52,10 @@ pub enum Command {
     #[doc(hidden)]
     #[serde(skip)]
     TestPort { id: String, port: u16 },
+    /// See [`Handle::screen_view`](crate::Handle::screen_view).
+    #[doc(hidden)]
+    #[serde(skip)]
+    ScreenView { id: String, to: tokio::sync::mpsc::Sender<Vec<u8>> },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -87,6 +91,8 @@ pub enum Event {
     Offer { xfer: String, id: String, name: String, label: String, count: u64, bytes: u64 },
     Transfer(TransferView),
     Direct { id: String, ssid: String, pass: String },
+    /// The screen session with this device ended, and not because the app closed it.
+    ScreenGone { id: String },
     Error { text: String },
 }
 
@@ -161,6 +167,8 @@ pub(crate) enum Wire {
     /// "I can't reach you, please dial me for this transfer."
     Pull { xfer: String },
     App { body: Value },
+    /// First frame on a link that carries this phone's screen. Packets follow, see `screen.rs`.
+    Screen {},
 }
 
 /// Files announced on a data connection, a batch at a time.

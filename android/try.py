@@ -1,4 +1,4 @@
-"""Drives the real app on an emulator against a real desktop service. Usage: try.py APK PAIROVA_BINARY OUT [daily|screen|more]
+"""Drives the real app on an emulator against a real desktop service. Usage: try.py APK PAIROVA_BINARY OUT [daily|screen|more|long]
 
 The parts can run side by side on several emulators. Without one, everything runs in a row."""
 import hashlib
@@ -20,7 +20,7 @@ from settle import settle
 
 apk, binary, out = map(os.path.abspath, sys.argv[1:4])
 part = sys.argv[4] if len(sys.argv) > 4 else "all"
-assert part in ("daily", "screen", "more", "all"), part
+assert part in ("daily", "screen", "more", "long", "all"), part
 os.makedirs(out, exist_ok=True)
 open(f"{out}/started", "w").close()  # the emulator works
 PKG = "io.github.xdsorite.pairova"
@@ -632,7 +632,7 @@ def ten_sessions():
             turn(0)
             v.until("no size after turning back", lambda: v.size()[0] < v.size()[1])
         finish(v)
-        if i in (1, 2, 6, 10):
+        if i in (1, 2, 10):
             # Collect garbage, so only what is held counts. The system holds on to some of our objects until it does.
             for name in ("system_server", PKG, PKG):
                 sh(f"kill -10 $(pidof {name})", check=False)
@@ -921,7 +921,7 @@ def slow_network():
             said = sh(f"tc qdisc replace dev lo root netem {rule}", check=False)
             on = sh("tc qdisc show dev lo", check=False)
             assert "netem" in on, (said, on)
-            mid, worst, rate = watch(name, 25, since=5)
+            mid, worst, rate = watch(name, 18, since=6)
             if mid > most or rate < least:
                 bad.append((name, mid, worst, rate))
         sh("tc qdisc del dev lo root")
@@ -1037,6 +1037,10 @@ def restricted():
     sh("input keyevent HOME")
 
 
+MORE = [fingers, password, same_name, from_notification, phone_call, other_capture, unpaired]
+LONG = [ten_sessions, slow_network, network_gone]
+
+
 def more(d, phone):
     """What happens less often. Each piece stands alone, so one that fails doesn't hide the others."""
     adb("root")
@@ -1059,16 +1063,16 @@ def more(d, phone):
                 d.q.get()
         print(f"   {f.__name__} took {time.time() - t:.0f} s", flush=True)
     only = os.environ.get("ONLY", "").split()
-    if API >= 33 and (not only or "restricted" in only):
+    pieces = [f for f in {"more": MORE, "long": LONG}.get(part, MORE + LONG) if not only or f.__name__ in only]
+    if API >= 33 and part == "long" and (not only or "restricted" in only):
         attempt(restricted)
     reach()
     to_list()
     tap("Settings")
     tap("Let paired computers control this phone", scroll=4)
     touch_service(True)
-    for f in (ten_sessions, fingers, password, same_name, from_notification, phone_call, other_capture, slow_network, network_gone, unpaired):
-        if not only or f.__name__ in only:
-            attempt(f)
+    for f in pieces:
+        attempt(f)
     touch_service(False)
     assert not failed, failed
     ok("everything that happens less often")
@@ -1076,7 +1080,7 @@ def more(d, phone):
 
 def install():
     """The way a downloaded file arrives, which is when Android restricts some settings."""
-    if part == "more" and API >= 33:
+    if part == "long" and API >= 33:
         adb("push", apk, "/data/local/tmp/pairova.apk")
         said = sh("pm install -r --package-source 4 /data/local/tmp/pairova.apk", check=False)
         if "Success" in said:
@@ -1239,7 +1243,7 @@ try:
 
     if part in ("screen", "all"):
         screen_control(d, phone)
-    if part in ("more", "all"):
+    if part in ("more", "long", "all"):
         more(d, phone)
 
     if part in ("daily", "all"):

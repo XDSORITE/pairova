@@ -814,9 +814,9 @@ def from_notification():
     says("asking")
     time.sleep(1)
     shot("24-asks")
+    assert not seen("Continue"), "a window opened over what the person was doing"
     if API > 30:
         time.sleep(7)  # until it has moved up out of the way
-    assert not seen("Continue"), "a window opened over what the person was doing"
         sh("cmd statusbar expand-notifications")
         time.sleep(3)
         tap("Laptop wants to control this phone")

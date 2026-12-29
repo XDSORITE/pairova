@@ -78,6 +78,10 @@ def find(text, t=12):
         for n in seen:
             if re.fullmatch(text, n.get("text", ""), re.I) or re.fullmatch(text, n.get("content-desc", ""), re.I):
                 return n
+        if API and any(n.get("text", "").endswith("isn't responding") for n in seen):
+            wait = next(n for n in seen if n.get("text") == "Wait")
+            print("   something else froze:", [n.get("text") for n in seen if n.get("text")])
+            sh("input tap {} {}".format(*middle(wait)))
         if time.time() > end:
             shot("missing")
             details()
@@ -689,6 +693,7 @@ def fingers():
         for press in (0, 0.07):  # from a touchpad and from a mouse
             for _ in range(40):
                 pc("key", key="backspace")
+                pc("key", key="delete")
             time.sleep(2)
             for c in "mmmmmmmm nnnnnnnn":
                 pc("text", text=c)
@@ -988,7 +993,13 @@ def network_gone():
     sh("svc data enable")
     time.sleep(20)  # it may connect over the mobile network first
     to_list()
-    find("Connected.*", 90)
+    for i in range(9):
+        if any(re.fullmatch("Connected.*", n.get("text", "")) for n in nodes()):
+            break
+        if i == 4:
+            print("   still offline:", sh("ping -c 2 -W 2 10.0.2.2; ip route get 10.0.2.2; ip -4 -o addr", check=False))
+        time.sleep(10)
+    find("Connected.*")
     print(sh("ip -4 -o addr", check=False))
     finish(begin())
     ok("and a new session works once it is back")
@@ -1320,7 +1331,7 @@ try:
             sh("svc wifi enable")
             sh("input keyevent WAKEUP")
             sh("wm dismiss-keyguard")
-            time.sleep(10)
+            time.sleep(30)  # it moves back to Wi-Fi in its own time
             more(d, phone)
     print(f"MEASURED {meminfo()[:2]} MB in all and its own")
     crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)

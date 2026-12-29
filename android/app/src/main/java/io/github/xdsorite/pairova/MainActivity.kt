@@ -63,6 +63,7 @@ class MainActivity : Activity() {
         screen = s?.getString("screen") ?: if (getPreferences(0).getBoolean("welcomed", false)) "" else "setup"
         target = s?.getString("target").orEmpty()
         page = column(20)
+        page.isFocusableInTouchMode = true // or Android 8 opens the keyboard for the name in Settings
         scroll = ScrollView(this).apply { addView(page); isFillViewport = true }
         fit(scroll)
         LinkService.start(this)

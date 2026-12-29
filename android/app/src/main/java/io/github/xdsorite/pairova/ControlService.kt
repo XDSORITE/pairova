@@ -41,6 +41,7 @@ class ControlService : AccessibilityService() {
     private var y = 0
     private var busy = false
     private var down = false // what the computer thinks
+    private var downAt = 0L
     private var turnX = 0f
     private var turnY = 0f
 
@@ -85,6 +86,7 @@ class ControlService : AccessibilityService() {
         if (s.kind == "down") {
             x = s.x
             y = s.y
+            downAt = SystemClock.uptimeMillis()
             return play(StrokeDescription(Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 0, 1, true), true)
         }
         if (old == null) return next() // someone touched the screen and ended this gesture
@@ -102,7 +104,9 @@ class ControlService : AccessibilityService() {
         x = last.x
         y = last.y
         val more = last.kind == "move"
-        play(old.continueStroke(path, 0, if (still) 1 else 12, more), more)
+        // A touchpad's click has no length, and Android then misses the second one of a pair.
+        val time = if (still) (60 - (SystemClock.uptimeMillis() - downAt)).coerceAtLeast(1) else 12
+        play(old.continueStroke(path, 0, time, more), more)
     }
 
     private fun play(s: StrokeDescription, more: Boolean) {

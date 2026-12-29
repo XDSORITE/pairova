@@ -22,7 +22,6 @@ apk, binary, out = map(os.path.abspath, sys.argv[1:4])
 part = sys.argv[4] if len(sys.argv) > 4 else "all"
 assert part in ("daily", "screen", "more", "long", "all"), part
 os.makedirs(out, exist_ok=True)
-open(f"{out}/started", "w").close()  # the emulator works
 PKG = "io.github.xdsorite.pairova"
 PORT = "47110"  # the usual one, because reconnecting looks for devices there
 
@@ -43,7 +42,10 @@ def shot(name):
 
 
 def nodes():
-    for _ in range(5):
+    for i in range(6):
+        if i == 3:  # Android 8 sometimes forgets which window is in front
+            sh("cmd statusbar expand-notifications; sleep 1; cmd statusbar collapse", check=False)
+            time.sleep(1)
         x = adb("exec-out", "uiautomator dump /dev/tty", check=False)
         if "<hierarchy" in x:
             return list(ET.fromstring(x[x.index("<?xml"):x.rindex(">") + 1]).iter("node"))
@@ -672,34 +674,34 @@ def fingers():
         print(f"   dragged by 320, moved by {moved}")
         assert 260 <= moved <= 330, moved
         ok("a slow drag moves the page along with the finger")
-        sh("input keyevent BACK")
-        tap("Add by IP address", scroll=2)
-        find("Add a device by IP address")
+        # The field with the phone's name. It isn't saved.
+        for _ in range(3):
+            sh("input swipe 360 500 360 1400 200")
         x, y = middle(edit_text())
         time.sleep(4)
         poke(x / w, y / h)
         time.sleep(2)
-        left, top, _, bottom = map(int, re.findall(r"\d+", edit_text().get("bounds")))  # moved up for the keyboard
+        left, top, _, bottom = map(int, re.findall(r"\d+", edit_text().get("bounds")))  # may move for the keyboard
         line = (top + bottom) / 2 / h
         time.sleep(4)
-        for c in "mmmmmmmm nnnnnnnn":
-            pc("text", text=c)
-        time.sleep(1)
-        for _ in range(2):
-            pc("touch", a="down", x=(left + 70) / w, y=line)
-            time.sleep(0.06)
-            pc("touch", a="up", x=(left + 70) / w, y=line)
-            time.sleep(0.1)
-        time.sleep(0.5)
-        print(sh("dumpsys input | grep -A14 -i recentqueue | cut -c1-330", check=False))
-        time.sleep(1)
-        shot("20-two-taps")
-        pc("text", text="A")
-        time.sleep(1.5)
-        got = edit_text().get("text")
-        assert got == "A nnnnnnnn", f"two quick taps: {got}"
+        for press in (0, 0.07):  # from a touchpad and from a mouse
+            for _ in range(40):
+                pc("key", key="backspace")
+            time.sleep(2)
+            for c in "mmmmmmmm nnnnnnnn":
+                pc("text", text=c)
+            time.sleep(1)
+            for _ in range(2):
+                hold((left + 70) / w, line, press)
+                time.sleep(0.1)
+            time.sleep(1.5)
+            shot(f"20-two-taps-{press}")
+            pc("text", text="A")
+            time.sleep(1.5)
+            got = edit_text().get("text")
+            assert got == "A nnnnnnnn", f"two quick taps: {got}"
+            time.sleep(4)
         ok("two quick taps pick a word, and typing replaces it")
-        time.sleep(4)
         hold((left + 100) / w, line)
         time.sleep(1.5)
         shot("21-held")
@@ -965,8 +967,9 @@ def network_gone():
         d.q.get()
     sh("svc wifi enable")
     sh("svc data enable")
-    d.wait("reconnecting", lambda e: e["ev"] == "connected", 90)
     time.sleep(20)  # it may connect over the mobile network first
+    to_list()
+    find("Connected.*", 90)
     print(sh("ip -4 -o addr", check=False))
     finish(begin())
     ok("and a new session works once it is back")
@@ -1005,6 +1008,8 @@ def to_list_empty():
 def restricted():
     """What Android shows when a downloaded app wants touch, next to what our settings page says."""
     sh(f"cmd notification disallow_listener {PKG}/{PKG}.NotesService")
+    if API < 35:  # these don't restrict what adb installs, so ask for it
+        sh(f"appops set {PKG} ACCESS_RESTRICTED_SETTINGS deny", check=False)
     op = sh(f"appops get {PKG} ACCESS_RESTRICTED_SETTINGS", check=False)
     print("   restricted settings:", op)
     texts = lambda: [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")]

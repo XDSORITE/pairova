@@ -48,10 +48,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Software that Pairova can download
 
-To show a phone's screen, the Windows and Linux apps use Cisco's own build of the
-OpenH264 library. It is not part of Pairova. The first time it is needed, the app
-asks, and then downloads it from Cisco's server to that computer. You can remove
-it in Settings. Cisco's licence for that file, from
+To show a phone's screen, the Linux app uses Cisco's own build of the OpenH264
+library. The Windows app uses the decoder built into Windows, and Cisco's only if
+that is missing or doesn't start. Cisco's library is not part of Pairova. The first
+time it is needed, the app asks, and then downloads it from Cisco's server to that
+computer. You can remove it in Settings. Cisco's licence for that file, from
 http://www.openh264.org/BINARY_LICENSE.txt, reads:
 
 -------------------------------------------------------

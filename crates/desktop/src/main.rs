@@ -24,7 +24,7 @@ Pairova shares files, clipboard and more between your devices.
   pairova send [--to ID] FILE...  Send files or folders
   pairova clip [--to ID]          Send the clipboard
   pairova screen ID               See and control a phone
-  pairova decoder                 Show whether the video decoder for that is there
+  pairova decoder                 Show whether Cisco's video decoder for that is there
   pairova decoder install         Download it from Cisco now
   pairova decoder remove          Delete it
   pairova pair ADDRESS            Pair with a device by IP address
@@ -161,6 +161,9 @@ fn cli(cmd: &str, mut args: Vec<String>) -> Result<(), String> {
                 Some(a) => return Err(format!("unknown command decoder {a}")),
             }
             // It loads the file, so this also tells whether it works here.
+            if !codec::needed() {
+                println!("Windows has its own video decoder. Pairova only needs the one from Cisco if that doesn't work.");
+            }
             println!("{}\n{}", if ready()? { "The video decoder is downloaded and works." } else { "The video decoder isn't downloaded." }, codec::CREDIT);
             Ok(())
         }

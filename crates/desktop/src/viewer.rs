@@ -18,6 +18,7 @@ use std::{
     io::{self, Read},
     rc::Rc,
     sync::{Arc, Condvar, Mutex, MutexGuard},
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
@@ -194,6 +195,7 @@ struct View {
     /// Loaded before the phone is asked, so that nobody approves something that can't work.
     codec: Option<Codec>,
     feed: Option<Arc<Feed>>,
+    decoding: Option<JoinHandle<()>>,
     /// The last picture's size.
     shape: (usize, usize),
     pressed: bool,
@@ -262,6 +264,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         online: false,
         codec: None,
         feed: None,
+        decoding: None,
         shape: (0, 0),
         pressed: false,
         moved: None,
@@ -274,9 +277,13 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     let r = app.run().map_err(|e| e.to_string());
     let last = V.take();
     // The daemon tells the phone to stop when we disconnect.
-    if let Some(v) = &last {
+    if let Some(v) = last {
         if let Some(f) = &v.feed {
             f.end();
+        }
+        // Windows' decoder wants to be put away properly. It never waits for anything, so this is quick.
+        if let Some(d) = v.decoding {
+            let _ = d.join();
         }
     }
     // Let a download finish writing, and don't let another one begin.
@@ -286,10 +293,11 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
 
 /// Get the decoder ready, then ask the phone for its screen.
 fn start(app: &Viewer) {
-    match codec::load(&decoder_dir()) {
+    match codec::choose(&decoder_dir()) {
         Ok(c) => with(|v| v.codec = Some(c)),
         Err(Fault::Missing) => {
-            say(app, "Download the video decoder?", &format!("Showing a phone's screen needs OpenH264, a {} file from Cisco's server. It is downloaded once.", codec::DOWNLOAD_SIZE), false);
+            let why = if cfg!(windows) { "Windows' own video decoder isn't there or doesn't start. " } else { "" };
+            say(app, "Download the video decoder?", &format!("{why}Showing a phone's screen needs OpenH264, a {} file from Cisco's server. It is downloaded once.", codec::DOWNLOAD_SIZE), false);
             return app.set_step("ask".into());
         }
         Err(Fault::Other(e)) => return say(app, "The video decoder doesn't work", &e, true),
@@ -456,7 +464,7 @@ fn watch(app: &Viewer, touch: bool) {
             }
         });
     });
-    std::thread::spawn(move || {
+    let decoding = std::thread::spawn(move || {
         let r = feed.decode(codec, || {
             let _ = w.upgrade_in_event_loop(move |app| show(&app, round));
         });
@@ -464,6 +472,7 @@ fn watch(app: &Viewer, touch: bool) {
             let _ = w.upgrade_in_event_loop(move |app| end(&app, "Can't play the video", &e, true));
         }
     });
+    with(|v| v.decoding = Some(decoding));
 }
 
 /// Put the newest picture in the window.

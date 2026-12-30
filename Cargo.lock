@@ -3353,6 +3353,7 @@ dependencies = [
  "openh264",
  "openh264-sys2",
  "ring",
+ "windows 0.101.0",
 ]
 
 [[package]]

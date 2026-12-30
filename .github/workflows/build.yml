@@ -33,9 +33,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace --exclude pairova-android
-      - name: Notice network changes
+      - name: Notice network changes, and try to read along
         run: |
-          cargo test -p pairova-core --test network --config "target.'cfg(unix)'.runner='sudo'" -- --ignored
+          cargo test -p pairova-core --test network --config "target.'cfg(unix)'.runner='sudo'" -- --ignored --test-threads=1
       - name: Build
         run: cargo build --release -p pairova
       - name: Package

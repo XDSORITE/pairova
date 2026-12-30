@@ -293,6 +293,10 @@ def approve():
 
 
 def wifi_off():
+    if API < 30:
+        adb("root", check=False)  # Android 8 kills the command otherwise
+        time.sleep(3)
+        adb("wait-for-device")
     for _ in range(6):  # Android 8 sometimes kills the command before it did anything
         print(sh("svc wifi disable", check=False), end="", flush=True)
         time.sleep(1)
@@ -1025,9 +1029,8 @@ def network_gone():
     ok(f"losing every network ends it, after {time.time() - start:.0f} s")
     while not d.q.empty():
         d.q.get()
-    sh("svc wifi enable")
-    sh("svc data enable")
-    time.sleep(20)  # it may connect over the mobile network first
+    sh("svc wifi enable")  # only this one, see where daily does the same
+    time.sleep(20)
     to_list()
     for i in range(9):
         if any(re.fullmatch("Connected.*", n.get("text", "")) for n in nodes()):
@@ -1039,6 +1042,7 @@ def network_gone():
     print(sh("ip -4 -o addr", check=False))
     finish(begin())
     ok("and a new session works once it is back")
+    sh("svc data enable", check=False)
 
 
 def unpaired():
@@ -1367,7 +1371,11 @@ try:
             sh("svc wifi enable")
             sh("input keyevent WAKEUP")
             sh("wm dismiss-keyguard")
-            time.sleep(30)  # it moves back to Wi-Fi in its own time
+            # When a phone changes networks the PC looks for it, but nothing the PC sends to find it gets
+            # into an emulator. So leave it only Wi-Fi, which makes the phone look.
+            time.sleep(15)
+            sh("svc data disable", check=False)
+            time.sleep(15)
             more(d, phone)
     print(f"MEASURED {meminfo()[:2]} MB in all and its own")
     crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)

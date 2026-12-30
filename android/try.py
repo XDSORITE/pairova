@@ -314,12 +314,11 @@ def reach():
     """The PC can't reach an emulator by itself, so lead that one connection through adb."""
     adb("forward", "tcp:47111", f"tcp:{PORT}")
     video = ["OUTPUT", "!", "-d", "127.0.0.0/8", "-p", "tcp", "--dport", PORT, "-j", "REDIRECT", "--to-ports", "47111"]
-    # That also catches the phone when it looks for the PC at the PC's own address, and it would reach
-    # itself. So it doesn't get to find the PC there, only at 10.0.2.2.
-    hide = ["OUTPUT", "!", "-d", "127.0.0.0/8", "-p", "udp", "--dport", PORT, "-m", "addrtype", "--dst-type", "LOCAL", "-j", "DROP"]
-    for table, rule in (("nat", video), ("filter", hide)):
-        if subprocess.run(["sudo", "iptables", "-t", table, "-C", *rule], capture_output=True).returncode:
-            subprocess.run(["sudo", "iptables", "-t", table, "-A", *rule], check=True)
+    if subprocess.run(["sudo", "iptables", "-t", "nat", "-C", *video], capture_output=True).returncode:
+        subprocess.run(["sudo", "iptables", "-t", "nat", "-A", *video], check=True)
+    # The emulator hands over answers to a broadcast as if they came from 127.0.0.1, and at the PC's own
+    # address the rule above leads the phone to itself. So it only gets to ask at 10.0.2.2. Needs root.
+    sh(f"iptables -I OUTPUT -p udp --dport {PORT} ! -d 10.0.2.2 -j DROP", check=False)
 
 
 def touch_service(on):
@@ -1384,8 +1383,8 @@ try:
             sh("svc wifi enable")
             sh("input keyevent WAKEUP")
             sh("wm dismiss-keyguard")
-            # When a phone changes networks the PC looks for it, but nothing the PC sends to find it gets
-            # into an emulator. So leave it only Wi-Fi, which makes the phone look.
+            # When a phone changes networks the PC looks for it too, but that never gets into an emulator.
+            # So leave it only Wi-Fi, which makes the phone look.
             time.sleep(15)
             sh("svc data disable", check=False)
             time.sleep(15)

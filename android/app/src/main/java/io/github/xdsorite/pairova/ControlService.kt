@@ -9,6 +9,8 @@ import android.content.Intent
 import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyCharacterMap
@@ -75,6 +77,10 @@ class ControlService : AccessibilityService() {
         down = false
         secret = ""
         secretIn = null
+        main.removeCallbacksAndMessages(null)
+        waiting = 0
+        turn = 0
+        afterKey = 0
         if (stroke != null) steps += Step("up", x, y)
         next()
     }
@@ -159,9 +165,33 @@ class ControlService : AccessibilityService() {
         play(StrokeDescription(path, 0, 120, false), false)
     }
 
-    // Keys and text.
+    // Keys and text. An app gets to a key a moment later than to text, so text sent right after a key
+    // would overtake it. It waits a little instead, and whatever follows stays in line behind it.
 
-    fun key(name: String) {
+    private val main = Handler(Looper.getMainLooper())
+    private var waiting = 0
+    private var turn = 0L // of the last one in line
+    private var afterKey = 0L
+
+    private fun inLine(key: Boolean, what: () -> Unit) {
+        if (waiting > 200) return
+        val now = SystemClock.uptimeMillis()
+        turn = maxOf(now, turn, if (key) 0 else afterKey)
+        if (key) afterKey = turn + 80
+        if (turn == now && waiting == 0) return what()
+        waiting++
+        main.postAtTime({ waiting--; what() }, turn)
+    }
+
+    fun key(name: String) = inLine(true) { press(name) }
+
+    fun type(text: String) {
+        if (text.isEmpty()) return
+        if (Build.VERSION.SDK_INT < 33) return edit { t, a, b -> t.replaceRange(a, b, text) to a + text.length }
+        inLine(false) { inputMethod?.takeIf { it.currentInputStarted }?.currentInputConnection?.commitText(text, 1, null) }
+    }
+
+    private fun press(name: String) {
         val global = when (name) {
             "back" -> GLOBAL_ACTION_BACK
             "home" -> GLOBAL_ACTION_HOME
@@ -207,12 +237,6 @@ class ControlService : AccessibilityService() {
         }
         val now = SystemClock.uptimeMillis()
         for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) link.sendKeyEvent(KeyEvent(now, now, a, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE))
-    }
-
-    fun type(text: String) {
-        if (text.isEmpty()) return
-        if (Build.VERSION.SDK_INT >= 33) inputMethod?.takeIf { it.currentInputStarted }?.currentInputConnection?.commitText(text, 1, null)
-        else edit { t, a, b -> t.replaceRange(a, b, text) to a + text.length }
     }
 
     // Android 12 and older have no way to type, only to replace what a field holds.

@@ -1374,6 +1374,11 @@ try:
         assert t["status"] == "done", t
         ok("still reachable with the screen off")
         print(f"MEASURED {(b - a) * 10} ms of CPU in 60 s idle")
+        if part == "daily" and API < 30:  # before the link is on mobile data, which Android 8 never gives up again
+            sh("input keyevent WAKEUP")
+            sh("wm dismiss-keyguard")
+            more(d, phone)
+            sh("input keyevent HOME")
         # Lose Wi-Fi. The phone falls back to its other network and has to find the PC again.
         while not d.q.empty():
             d.q.get()
@@ -1381,7 +1386,7 @@ try:
         start = time.time()
         d.wait("reconnecting", lambda e: e["ev"] == "connected", 60)
         ok(f"reconnected by itself, {time.time() - start:.0f} s after losing Wi-Fi")
-        if part == "daily":
+        if part == "daily" and API >= 30:
             sh("svc wifi enable")
             sh("input keyevent WAKEUP")
             sh("wm dismiss-keyguard")

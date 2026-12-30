@@ -1,4 +1,5 @@
-//! Fetches Cisco's own build of OpenH264 and loads it. Cisco pays the patent fees for that file, but only if
+//! Finds something that decodes video. Windows normally has its own decoder. Everywhere else, and on Windows without
+//! one, this fetches Cisco's own build of OpenH264 and loads it. Cisco pays the patent fees for that file, but only if
 //! each person's computer downloads it by itself, so it never comes with Pairova.
 //!
 //! The download is plain HTTP. What makes it safe is that nothing but the exact file below is kept or loaded.
@@ -44,8 +45,14 @@ pub const CREDIT: &str = "OpenH264 Video Codec provided by Cisco Systems, Inc.";
 /// Held while files change. Take it before the program ends, so that no half a file stays behind.
 pub static WRITING: Mutex<()> = Mutex::new(());
 
-/// The loaded library.
-pub struct Codec(pub(crate) OpenH264API);
+/// Something that decodes video, ready for use.
+pub enum Codec {
+    /// The loaded library.
+    Cisco(OpenH264API),
+    /// What Windows has built in.
+    #[cfg(windows)]
+    System,
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Fault {
@@ -63,6 +70,37 @@ pub fn installed(dir: &Path) -> bool {
     fs::metadata(path(dir)).is_ok_and(|m| m.is_file() && m.len() == BLOB.size)
 }
 
+/// For trying out what happens on a Windows without a decoder. All it can do is lead to the question and the checked
+/// download below.
+#[cfg(windows)]
+fn without_system() -> bool {
+    std::env::var_os("PAIROVA_DECODER").is_some_and(|v| v == "cisco")
+}
+
+/// Whether this computer can only show a phone's screen with Cisco's library. A quick look, for showing.
+pub fn needed() -> bool {
+    #[cfg(windows)]
+    return without_system() || !crate::system::present();
+    #[cfg(not(windows))]
+    true
+}
+
+/// Windows' own decoder if it starts, and Cisco's otherwise.
+pub fn choose(dir: &Path) -> Result<Codec, Fault> {
+    #[cfg(windows)]
+    if !without_system() && system().is_ok() {
+        return Ok(Codec::System);
+    }
+    load(dir)
+}
+
+/// Windows' own decoder, or why it doesn't start.
+#[cfg(windows)]
+pub fn system() -> Result<Codec, String> {
+    crate::system::works().map(|()| Codec::System)
+}
+
+/// Cisco's library.
 pub fn load(dir: &Path) -> Result<Codec, Fault> {
     let path = path(dir);
     let file = open(&path, &BLOB)?;
@@ -70,7 +108,7 @@ pub fn load(dir: &Path) -> Result<Codec, Fault> {
     let lib = unsafe { load_checked(&path, &file) }.map_err(|e| Fault::Other(explain(&e)))?;
     // SAFETY: as above.
     let api = unsafe { APILoader::from_library(lib) }.map_err(|e| Fault::Other(e.to_string()))?;
-    Ok(Codec(OpenH264API::Libloading(api)))
+    Ok(Codec::Cisco(OpenH264API::Libloading(api)))
 }
 
 /// Open the library and check it. While the result is open, loading gets what was checked.

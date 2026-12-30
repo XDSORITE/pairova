@@ -342,6 +342,7 @@ fn wire(app: &App) {
     });
     app.set_credit(codec::CREDIT.into());
     app.set_licence(licence().into());
+    app.set_decoder_needed(codec::needed());
     let look = with(|a, _| a.set_decoder(codec::installed(&decoder_dir())));
     app.on_look_for_decoder(move || look("".into()));
     let remove = with(|a, _| {

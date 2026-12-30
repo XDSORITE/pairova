@@ -33,9 +33,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace --exclude pairova-android
-      - name: Notice network changes
+      - name: Notice network changes, and try to read along
         run: |
-          cargo test -p pairova-core --test network --config "target.'cfg(unix)'.runner='sudo'" -- --ignored
+          cargo test -p pairova-core --test network --config "target.'cfg(unix)'.runner='sudo'" -- --ignored --test-threads=1
       - name: Build
         run: cargo build --release -p pairova
       - name: Package
@@ -57,8 +57,9 @@ jobs:
       - name: Install the package and try it
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y ./dist/*.deb
+          sudo apt-get install -y ./dist/*.deb xvfb xclip
           pairova version
+          timeout 90 xvfb-run -a python3 packaging/linux/clipboard.py "$(command -v pairova)"
           sudo apt-get remove -y pairova
       - uses: actions/upload-artifact@v7
         with: { name: "linux-${{ matrix.arch }}", path: dist/* }
@@ -76,6 +77,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace --exclude pairova-android
+      - name: Compare the video decoders
+        # One at a time, so that each has its memory counted alone.
+        shell: pwsh
+        run: |
+          foreach ($t in "measure_system", "measure_cisco") {
+            cargo test -q -p pairova-video --test clip $t -- --ignored --nocapture
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Notice network changes
         run: cargo test -p pairova-core --test network -- --ignored
       - name: Build

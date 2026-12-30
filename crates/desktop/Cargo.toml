@@ -32,7 +32,7 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "p
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
-x11rb = { version = "0.14.0", features = ["xfixes", "xtest"] }
+x11rb = { version = "0.13.2", features = ["xfixes", "xtest"] }
 zbus = { version = "6.9.0", default-features = false, features = ["tokio", "proxy"] }
 futures-util = { version = "0.3", default-features = false }
 

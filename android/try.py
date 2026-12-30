@@ -265,6 +265,13 @@ def says(*ops, t=30):
     return d.wait("screen " + " or ".join(ops), lambda e: app("screen")(e) and e["body"]["op"] in ops, t)["body"]
 
 
+def no(why, most):
+    """Not now, why, and how many seconds to wait."""
+    b = says("denied", "asking")
+    assert b["op"] == "denied" and b["why"] == why and 0 < b["wait"] <= most, b
+    return b["wait"]
+
+
 def poke(x, y):
     pc("touch", a="down", x=x, y=y)
     pc("touch", a="up", x=x, y=y)
@@ -360,15 +367,25 @@ def screen_control(d, phone):
     find("Laptop 2 wants to see and control this phone", 20)
     find("It was called Laptop when you paired it.")
     shot("12-screen-who")
+    # Back to its old name while the question is open.
     d.send(cmd="rename", name="Laptop")
+    wait = no("renamed", 15)
+    time.sleep(1)
+    assert not seen("Continue"), "the question stayed with a name that is no longer true"
+    ok("a computer that changes its name while it asks has to ask again")
+    time.sleep(wait)
+    pc("start", max=1600, fps=60)
+    says("asking")
+    find("Laptop wants to see and control this phone", 20)
+    assert not seen("It was called .*")
     go_on()
     find("Start|Start now|Share screen", 20)
     shot("12-screen-question")
     tap("Cancel")
-    assert says("denied", "started")["op"] == "denied"
+    no("refused", 30)
     refused = time.time()
     pc("start", max=1600, fps=60)
-    assert says("denied", "asking")["op"] == "denied", "it asked again right away"
+    no("wait", 30)
     ok("the question names the computer, and after a no it can't ask again right away")
 
     before = asleep(20)
@@ -386,8 +403,8 @@ def screen_control(d, phone):
     assert not seen("Start|Start now|Share screen|Continue"), "the question stayed"
     taken_back = time.time()
     pc("start", max=1600, fps=60)
-    assert says("denied", "asking")["op"] == "denied"
-    ok("a request that was taken back leaves nothing behind")
+    no("wait", 15)
+    ok("a request that was taken back leaves nothing behind, and isn't counted as a no")
 
     touch_service(True)
     for _ in range(3):
@@ -401,7 +418,7 @@ def screen_control(d, phone):
     ok("touch does nothing before approval")
 
     # First the raw packets.
-    time.sleep(max(0, taken_back + 62 - time.time()))
+    time.sleep(max(0, taken_back + 16 - time.time()))
     pc("start", max=1600, fps=60)
     says("asking")
     approve()
@@ -489,10 +506,12 @@ def screen_control(d, phone):
         sh(f"input swipe {nx} {ny} {nx} {ny + 300} 300")  # opens it
         time.sleep(1)
     tap("Stop")
-    says("ended")
+    assert 0 < says("ended")["wait"] <= 15
+    pc("start", max=1600, fps=60)
+    no("wait", 15)
     v.until("the link stays open", lambda: v.over, 5)
     sh("cmd statusbar collapse")
-    ok("Stop in the notification ends it")
+    ok("Stop in the notification ends it, and the PC can't ask again right away")
     sh("input keyevent HOME")
     front()
     find("Your devices")
@@ -557,7 +576,8 @@ def screen_control(d, phone):
         assert PKG not in top, top
         ok("home key")
         sh("input keyevent SLEEP")
-        says("ended")
+        assert 0 < says("ended")["wait"] <= 15
+        locked = time.time()
         time.sleep(1)
         window("19-viewer-ended")
         assert viewer.poll() is None, "the viewer crashed"
@@ -573,6 +593,7 @@ def screen_control(d, phone):
     front()
     if seen("Add a device by IP address"):
         tap("Cancel")
+    time.sleep(max(0, locked + 16 - time.time()))
     pc("start", max=800, fps=30)
     says("asking")
     approve()
@@ -607,6 +628,9 @@ def begin(**k):
     """A whole start, up to the first picture."""
     pc("start", **({"max": 1600, "fps": 60} | k))
     b = says("asking", "denied", "off")
+    if b.get("why") == "wait":  # whatever ended the last one may have counted as the person's own Stop
+        time.sleep(b["wait"])
+        return begin(**k)
     assert b["op"] == "asking", b
     approve()
     v = Video(phone)
@@ -880,11 +904,77 @@ def from_notification():
     says("asking")
     time.sleep(1)
     front()
+    find("Laptop wants to see and control this phone", 20)
+    ok("opening Pairova also leads to the question")
+    sh("input keyevent HOME")
+    time.sleep(2)
+    assert not seen("Continue")
+    front()
     approve()
     v = Video(phone)
     v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
     finish(v)
-    ok("opening Pairova also leads to the question")
+    ok("and leads back to it after Home")
+    to_list()
+    pc("start", max=1600, fps=60)
+    says("asking")
+    find("Laptop wants to see and control this phone", 20)
+    sh("input keyevent BACK")
+    no("refused", 30)
+    time.sleep(2)
+    assert not seen("Continue"), "the question came back"
+    ok("going back is a no")
+
+
+def restarted():
+    """Android kills Pairova with a question open, and later brings the old window back."""
+    def kill():
+        while not d.q.empty():
+            d.q.get()
+        old = sh(f"pidof {PKG}")
+        sh(f"kill -9 {old}")
+        d.wait("the link after a restart", lambda e: e["ev"] == "connected", 90)
+        assert sh(f"pidof {PKG}") != old
+        time.sleep(3)
+    finish(begin())  # so that nothing is left from the pieces before
+    to_list()
+    pc("start", max=1600, fps=60)
+    says("asking")
+    find("Laptop wants to see and control this phone", 20)
+    sh("input keyevent HOME")
+    time.sleep(3)
+    kill()
+    touch_service(False)  # Android doesn't always start it again by itself
+    time.sleep(1)
+    touch_service(True)
+    d.send(cmd="rename", name="Laptop 3")
+    time.sleep(1)
+    pc("start", max=1600, fps=60)
+    says("asking")
+    print("   the old window:", sh(f"dumpsys activity activities | grep -m3 ScreenActivity", check=False))
+    sh(f"am start -n {PKG}/.ScreenActivity")
+    find("Laptop 3 wants to see and control this phone", 20)
+    find("It was called Laptop when you paired it.")
+    approve()
+    v = Video(phone)
+    v.until("no picture", lambda: any(k == 2 for k, *_ in v.got))
+    finish(v)
+    d.send(cmd="rename", name="Laptop")
+    ok("a question from before a restart is gone, and doesn't stand in for a new one")
+    to_list()
+    for _ in range(5):
+        pc("start", max=1600, fps=60)
+        says("asking")
+        pc("stop")
+        time.sleep(16)
+    pc("start", max=1600, fps=60)
+    assert no("wait", 600) > 60
+    ok("asking and taking it back over and over stops working")
+    kill()  # which also forgets that
+    touch_service(False)
+    time.sleep(1)
+    touch_service(True)
+    to_list()
 
 
 def phone_call():
@@ -1079,7 +1169,23 @@ def unpaired():
     ended(v, 5)
     ok("unpairing on the computer ends it")
     to_list_empty()
-    phone = pair(d, PORT)
+    if API < 30:  # the test goes on there, and needs a link that Wi-Fi carries
+        phone = pair(d, PORT)
+        return
+    # From the computer this time, while the name in Settings is being typed.
+    tap("Settings")
+    x, y = middle(edit_text())
+    sh(f"input tap {x} {y}")
+    time.sleep(1)
+    d.send(cmd="connect", addr="127.0.0.1:47111")
+    c = d.wait("pair code", lambda e: e["ev"] == "pair_code")
+    find(c["code"])
+    tap("Codes match")
+    d.send(cmd="pair_answer", id=c["id"], accept=True)
+    d.wait("pairing", lambda e: e["ev"] == "pair_done" and e["ok"])
+    phone = c["id"]
+    find("Send files")
+    ok("pairing leads to the device's page, also from the name in Settings")
 
 
 def to_list_empty():
@@ -1136,7 +1242,7 @@ def restricted():
     sh("input keyevent HOME")
 
 
-MORE = [fingers, password, from_notification, phone_call, other_capture, network_gone]
+MORE = [fingers, password, from_notification, restarted, phone_call, other_capture, network_gone]
 LONG = [ten_sessions, slow_network]
 LINKS = [same_name, unpaired]
 

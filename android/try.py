@@ -292,6 +292,15 @@ def approve():
     assert b == {"k": "screen", "op": "started", "touch": True}, b
 
 
+def wifi_off():
+    for _ in range(6):  # Android 8 sometimes kills the command before it did anything
+        print(sh("svc wifi disable", check=False), end="", flush=True)
+        time.sleep(1)
+        if sh("settings get global wifi_on") == "0":
+            return
+    raise SystemExit("FAIL Wi-Fi stays on")
+
+
 def front():
     # Waiting for it can take forever if it was in front already when the screen came on.
     sh(f"timeout 30 am start -W -n {PKG}/.MainActivity || am start -n {PKG}/.MainActivity")
@@ -1009,7 +1018,7 @@ def slow_network():
 def network_gone():
     to_list()
     v = begin()
-    sh("svc wifi disable", check=False)
+    wifi_off()
     sh("svc data disable")
     start = time.time()
     ended(v, 45)
@@ -1350,7 +1359,7 @@ try:
         # Lose Wi-Fi. The phone falls back to its other network and has to find the PC again.
         while not d.q.empty():
             d.q.get()
-        sh("svc wifi disable", check=False)
+        wifi_off()
         start = time.time()
         d.wait("reconnecting", lambda e: e["ev"] == "connected", 60)
         ok(f"reconnected by itself, {time.time() - start:.0f} s after losing Wi-Fi")

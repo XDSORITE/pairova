@@ -290,7 +290,7 @@ impl Core {
 
     // ---- main loop -------------------------------------------------------------------------
 
-    async fn run(self: Arc<Self>, mut rx: mpsc::UnboundedReceiver<Command>, tcp: TcpListener, udp: UdpSocket) {
+    async fn run(self: Arc<Self>, mut rx: mpsc::UnboundedReceiver<Command>, tcp: TcpListener, mut udp: UdpSocket) {
         let mobile = self.kind == Kind::Android;
         discovery::join(&udp);
         let mut nets = net::local_addrs();
@@ -309,6 +309,16 @@ impl Core {
                 c = rx.recv() => {
                     let Some(c) = c else { return };
                     if matches!(c, Command::Refresh) {
+                        // Older Android ties a socket to the network it was made on, and that may be gone.
+                        if mobile {
+                            let port = udp.local_addr().map_or(crate::PORT, |a| a.port());
+                            if let Ok(spare) = discovery::open(0) {
+                                udp = spare; // lets go of the port
+                                if let Ok(new) = discovery::open(port) {
+                                    udp = new;
+                                }
+                            }
+                        }
                         self.refresh(&udp);
                         nets = net::local_addrs();
                         next_beacon = Instant::now();

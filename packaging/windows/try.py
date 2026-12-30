@@ -127,19 +127,47 @@ assert u.FindWindowW(None, "Pairova"), "no window"
 ok("window")
 print(ps("Get-Process pairova | Select-Object Id,CPU,@{n='PrivateMB';e={[math]::Round($_.PrivateMemorySize64/1MB,1)}},@{n='WorkingSetMB';e={[math]::Round($_.WorkingSet64/1MB,1)}} | Format-Table | Out-String"))
 
+# The second copy plays a phone that says yes but has no picture to show.
+body = lambda op: lambda e: e["ev"] == "app" and e["body"].get("k") == "screen" and e["body"]["op"] == op
+
+
+def seen():
+    all = []
+    while not b.q.empty():
+        all.append(b.q.get())
+    return all
+
+
 if not store:
-    # The second copy plays a phone that says yes but has no picture to show.
-    body = lambda op: lambda e: e["ev"] == "app" and e["body"].get("k") == "screen" and e["body"]["op"] == op
-    viewer = subprocess.Popen([exe, "screen", ca["id"]])
-    b.wait(body("start"))
-    b.send(cmd="app", id=cb["id"], body={"k": "screen", "op": "asking"})
-    time.sleep(2)
-    shot("viewer")
-    b.send(cmd="app", id=cb["id"], body={"k": "screen", "op": "started", "touch": True})
-    b.wait(body("stop"))
+    # As on a Windows without its own decoder.
+    without = os.environ | {"PAIROVA_DECODER": "cisco"}
+    viewer = subprocess.Popen([exe, "screen", ca["id"]], env=without)
+    time.sleep(4)
+    shot("viewer-question")
+    assert not any(map(body("start"), seen())), "it asked the phone before it had the decoder"
     assert viewer.poll() is None, "the viewer crashed"
-    ok("viewer window")
     viewer.kill()
+    subprocess.run([exe, "decoder", "install"], check=True, timeout=60)
+    viewer = subprocess.Popen([exe, "screen", ca["id"]], env=without)
+    b.wait(body("start"))
+    viewer.kill()
+    subprocess.run([exe, "decoder", "remove"], check=True, timeout=60)
+    ok("without Windows' own decoder it asks for Cisco's and uses that")
+    time.sleep(1)
+    seen()
+
+# Nothing is downloaded now, so it can only be Windows' own decoder that lets it ask the phone.
+viewer = subprocess.Popen([exe, "screen", ca["id"]])
+b.wait(body("start"))
+b.send(cmd="app", id=cb["id"], body={"k": "screen", "op": "asking"})
+time.sleep(2)
+if not store:
+    shot("viewer")
+b.send(cmd="app", id=cb["id"], body={"k": "screen", "op": "started", "touch": True})
+b.wait(body("stop"))
+assert viewer.poll() is None, "the viewer crashed"
+ok("viewer window with Windows' own decoder")
+viewer.kill()
 
 s = a.wait(is_("state"), 1) if not a.q.empty() else None
 a.send(cmd="state")

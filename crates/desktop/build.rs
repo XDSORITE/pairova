@@ -2,11 +2,6 @@ fn main() {
     let conf = slint_build::CompilerConfiguration::new().with_style("fluent".into());
     slint_build::compile_with_config("ui/app.slint", conf).expect("the interface compiles");
 
-    // For the video decoder, see video/build.rs. Cargo doesn't pass this on by itself.
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo:rustc-link-arg=-Wl,-Bstatic,-lstdc++,-lgcc,-Bdynamic");
-    }
-
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut r = winresource::WindowsResource::new();

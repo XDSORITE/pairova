@@ -1,11 +1,15 @@
 //! A phone's screen in a window. A separate process, so the decoder and its memory exist only while it is open.
 
 use crate::{
+    decoder_dir,
     gui::{use_light_drawing, Viewer},
     ipc,
 };
 use pairova_core::screen::{Header, HEADER, VIDEO};
-use pairova_video::{Decoder, Painter, Picture};
+use pairova_video::{
+    codec::{self, Codec, Fault},
+    Decoder, Painter, Picture,
+};
 use serde_json::{json, Value};
 use slint::{platform::Key, ComponentHandle, Image, LogicalSize, Rgb8Pixel, SharedPixelBuffer, Timer, TimerMode, Weak};
 use std::{
@@ -14,6 +18,7 @@ use std::{
     io::{self, Read},
     rc::Rc,
     sync::{Arc, Condvar, Mutex, MutexGuard},
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
@@ -116,8 +121,8 @@ impl Feed {
     }
 
     /// Decode every picture but paint only the newest. `show` says that `ready` was empty and now isn't.
-    fn decode(&self, show: impl Fn()) -> Result<(), String> {
-        let (mut dec, mut pic, mut painter) = (Decoder::new()?, Picture::default(), Painter::default());
+    fn decode(&self, codec: Codec, show: impl Fn()) -> Result<(), String> {
+        let (mut dec, mut pic, mut painter) = (Decoder::new(codec)?, Picture::default(), Painter::default());
         let mut painted = Instant::now();
         loop {
             let next = {
@@ -187,7 +192,10 @@ struct View {
     round: u32,
     waiting: bool,
     online: bool,
+    /// Loaded before the phone is asked, so that nobody approves something that can't work.
+    codec: Option<Codec>,
     feed: Option<Arc<Feed>>,
+    decoding: Option<JoinHandle<()>>,
     /// The last picture's size.
     shape: (usize, usize),
     pressed: bool,
@@ -254,7 +262,9 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         round: 0,
         waiting: false,
         online: false,
+        codec: None,
         feed: None,
+        decoding: None,
         shape: (0, 0),
         pressed: false,
         moved: None,
@@ -267,16 +277,31 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     let r = app.run().map_err(|e| e.to_string());
     let last = V.take();
     // The daemon tells the phone to stop when we disconnect.
-    if let Some(v) = &last {
+    if let Some(v) = last {
         if let Some(f) = &v.feed {
             f.end();
         }
+        // Windows' decoder wants to be put away properly. It never waits for anything, so this is quick.
+        if let Some(d) = v.decoding {
+            let _ = d.join();
+        }
     }
+    // Let a download finish writing, and don't let another one begin.
+    std::mem::forget(codec::WRITING.lock());
     r
 }
 
-/// Ask the phone for its screen.
+/// Get the decoder ready, then ask the phone for its screen.
 fn start(app: &Viewer) {
+    match codec::choose(&decoder_dir()) {
+        Ok(c) => with(|v| v.codec = Some(c)),
+        Err(Fault::Missing) => {
+            let why = if cfg!(windows) { "Windows' own video decoder isn't there or doesn't start. " } else { "" };
+            say(app, "Download the video decoder?", &format!("{why}Showing a phone's screen needs OpenH264, a {} file from Cisco's server. It is downloaded once.", codec::DOWNLOAD_SIZE), false);
+            return app.set_step("ask".into());
+        }
+        Err(Fault::Other(e)) => return say(app, "The video decoder doesn't work", &e, true),
+    };
     app.set_live(false);
     app.set_again(false);
     app.set_hint("".into());
@@ -312,12 +337,43 @@ fn end(app: &Viewer, message: &str, hint: &str, again: bool) {
         active
     });
     if active == Some(true) || !again {
-        app.set_live(false);
-        app.set_message(message.into());
-        app.set_hint(hint.into());
-        app.set_again(again);
-        app.set_picture(Image::default());
+        say(app, message, hint, again);
     }
+}
+
+/// Text in place of the picture.
+fn say(app: &Viewer, message: &str, hint: &str, again: bool) {
+    app.set_live(false);
+    app.set_step("".into());
+    app.set_message(message.into());
+    app.set_hint(hint.into());
+    app.set_again(again);
+    app.set_picture(Image::default());
+}
+
+fn not_connected(app: &Viewer) {
+    end(app, "This phone isn't connected", "Check that both are on the same network and Pairova is open there.", false);
+}
+
+/// The person agreed to the download.
+fn download(app: &Viewer) {
+    say(app, "Downloading the video decoder", "", false);
+    app.set_progress(0.0);
+    app.set_step("busy".into());
+    let w = app.as_weak();
+    std::thread::spawn(move || {
+        let r = codec::install(&decoder_dir(), |p| drop(w.upgrade_in_event_loop(move |a| a.set_progress(p))));
+        let _ = w.upgrade_in_event_loop(move |app| match r {
+            // Pairova stopped in the meantime, and the window says so.
+            _ if app.get_step() != "busy" => {}
+            Ok(()) if with(|v| v.online) == Some(true) => start(&app),
+            Ok(()) => not_connected(&app),
+            Err(e) => {
+                say(&app, "The download failed", &e, false);
+                app.set_step("failed".into());
+            }
+        });
+    });
 }
 
 fn on_event(app: &Viewer, v: &Value) {
@@ -337,13 +393,14 @@ fn on_event(app: &Viewer, v: &Value) {
             }
             let was = with(|x| std::mem::replace(&mut x.online, online)).unwrap_or(false);
             // After a session the person decides when to ask the phone again.
-            if app.get_again() {
+            // And nothing starts behind the question about the decoder.
+            if app.get_again() || app.get_step() != "" {
             } else if online && !was {
                 start(app);
             } else if was && !online {
                 end(app, "The phone disconnected", "", true);
             } else if !online {
-                end(app, "This phone isn't connected", "Check that both are on the same network and Pairova is open there.", false);
+                not_connected(app);
             }
         }
         "app" if v["body"]["k"] == "screen" && mine(v) => {
@@ -372,7 +429,7 @@ fn watch(app: &Viewer, touch: bool) {
     app.set_message("Waiting for the picture".into());
     let room = room(app);
     let w = app.as_weak();
-    let Some((id, round, feed)) = with(|v| {
+    let Some((id, round, feed, codec)) = with(|v| {
         v.patience.stop();
         v.waiting = false;
         let w = w.clone();
@@ -383,8 +440,9 @@ fn watch(app: &Viewer, touch: bool) {
         };
         let feed = Arc::new(Feed::new(room, ask));
         v.feed = Some(feed.clone());
-        (v.id.clone(), v.round, feed)
-    }) else {
+        Some((v.id.clone(), v.round, feed, v.codec.take()?))
+    })
+    .flatten() else {
         return;
     };
     let (f, w2) = (feed.clone(), w.clone());
@@ -406,14 +464,15 @@ fn watch(app: &Viewer, touch: bool) {
             }
         });
     });
-    std::thread::spawn(move || {
-        let r = feed.decode(|| {
+    let decoding = std::thread::spawn(move || {
+        let r = feed.decode(codec, || {
             let _ = w.upgrade_in_event_loop(move |app| show(&app, round));
         });
         if let Err(e) = r {
             let _ = w.upgrade_in_event_loop(move |app| end(&app, "Can't play the video", &e, true));
         }
     });
+    with(|v| v.decoding = Some(decoding));
 }
 
 /// Put the newest picture in the window.
@@ -465,6 +524,8 @@ fn wire(app: &Viewer) {
         with(|v| v.feed.as_ref().map(|f| f.room(r)));
     }));
     app.on_stop(|| drop(slint::quit_event_loop()));
+    app.set_credit(codec::CREDIT.into());
+    app.on_download(on(download));
     app.on_retry(on(|a| {
         if with(|v| v.online) == Some(true) {
             start(a);

@@ -92,6 +92,13 @@ export component App inherits Window {
     in-out property <string> picked;
     in property <Device> device;
     in-out property <bool> settings;
+    /// Cisco's video decoder is on this computer.
+    in property <bool> decoder;
+    /// Without it this computer can't show a phone's screen.
+    in property <bool> decoder-needed;
+    in property <string> credit;
+    in property <string> licence;
+    in-out property <bool> reading;
     in-out property <string> pair-id;
     in-out property <string> pair-name;
     in-out property <string> pair-code;
@@ -122,6 +129,10 @@ export component App inherits Window {
     callback connect(string);
     callback refresh;
     callback send-to(string);
+    callback look-for-decoder;
+    callback remove-decoder;
+
+    changed settings => { root.look-for-decoder(); }
 
     HorizontalLayout {
         Rectangle {
@@ -186,6 +197,17 @@ export component App inherits Window {
                     Option { title: "Share media controls"; hint: "Paired devices can pause, skip and change the volume here."; value: root.prefs.media; toggled(v) => { root.set-pref("media", v); } }
                     Option { title: "Allow remote input"; hint: "Paired phones can move the pointer and type here. Off until you turn it on."; value: root.prefs.remote-input; toggled(v) => { root.set-pref("remote_input", v); } }
                     Option { title: "Add to right-click menu"; hint: "Send files and folders straight from your file manager."; value: root.prefs.file-menu; toggled(v) => { root.set-pref("file_menu", v); } }
+                    if root.decoder || root.decoder-needed: HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: 1px;
+                            Label { text: "Video decoder"; }
+                            Label { text: root.decoder && !root.decoder-needed ? "Downloaded. Pairova only uses it if Windows' own decoder doesn't work." : root.decoder ? "Downloaded. Showing a phone's screen needs it. If you remove it, Pairova asks again next time." : "Not downloaded. Pairova asks when you first show a phone's screen."; color: Theme.soft; font-size: 12px; wrap: word-wrap; }
+                            Label { text: root.credit; color: Theme.soft; font-size: 12px; wrap: word-wrap; }
+                        }
+                        VerticalLayout { alignment: center; Action { text: "Licence"; clicked => { root.reading = true; } } }
+                        if root.decoder: VerticalLayout { alignment: center; Action { text: "Remove"; clicked => { root.remove-decoder(); } } }
+                    }
                 }
             }
             if !root.settings && root.device.id == "": VerticalLayout {
@@ -311,6 +333,14 @@ export component App inherits Window {
             Action { text: "Cancel"; clicked => { root.adding = false; } }
             Action { primary: true; text: "Connect"; clicked => { root.adding = false; root.connect(addr.text); } }
         }
+    }
+    if root.reading: Dialog {
+        Label { text: "Video decoder licence"; font-size: 18px; font-weight: 700; wrap: word-wrap; }
+        ScrollView {
+            height: min(root.height - 190px, 360px);
+            VerticalLayout { padding-right: 12px; Label { text: root.licence; font-size: 12px; wrap: word-wrap; overflow: clip; accessible-role: text; } }
+        }
+        HorizontalLayout { alignment: end; Action { text: "Close"; clicked => { root.reading = false; } } }
     }
     if root.sending != "": Dialog {
         Label { text: "Send " + root.sending; font-size: 18px; font-weight: 700; wrap: word-wrap; }

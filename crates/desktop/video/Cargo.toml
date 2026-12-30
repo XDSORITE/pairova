@@ -8,5 +8,20 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-# Cisco's decoder, compiled in, so nobody has to install a codec.
-openh264 = "0.9.10"
+# Talks to Cisco's own library, which is downloaded when it is first needed. See src/codec.rs.
+openh264 = { version = "0.9.10", default-features = false, features = ["libloading"] }
+openh264-sys2 = { version = "0.9.10", default-features = false, features = ["libloading"] }
+libloading = "0.8.9"
+bzip2 = "0.6.1"
+ring = "0.17.14"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_SystemInformation",
+] }

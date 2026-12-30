@@ -1,5 +1,5 @@
 title: Privacy at Pairova
-description: What Pairova stores, what it sends and to whom. In short: nothing leaves your devices except to devices you paired.
+description: What Pairova stores, what it sends and to whom. In short: your data goes only to devices you paired.
 ---
 <article class="wrap">
 <h1>Privacy</h1>
@@ -7,6 +7,9 @@ description: What Pairova stores, what it sends and to whom. In short: nothing l
 <h2>What is sent, and where</h2>
 <p>Files, clipboard text, notifications, media details and input go only to devices you paired, over an encrypted connection. In Settings you can switch off everything except file transfers, and you can have Pairova ask before it accepts files.</p>
 <p>To find your devices, Pairova announces the device's name, type and a random-looking ID on the local network. Anyone on the same network can see that announcement.</p>
+<h2>One download from the internet</h2>
+<p>Showing a phone's screen on a computer needs a video decoder. Windows has one, and Pairova uses it, so most Windows PCs download nothing. On Linux, and on Windows if its decoder is missing (as in the N editions) or doesn't start, the app asks the first time you use this, and then downloads OpenH264 (about 0.6 MB) from Cisco's server. Cisco's server sees your IP address and which file was fetched, as with any download. Pairova sends nothing else along, and it only keeps the file if it is exactly the one it expects. You can remove it in Settings. If you never show a phone's screen, nothing is downloaded.</p>
+<p>The apps don't contact the internet for anything else.</p>
 <h2>What is stored</h2>
 <p>Each device keeps its own key, your settings, and the names, last addresses and keys of paired devices. Unpairing removes that device's entry. Files you receive stay where you saved them.</p>
 <h2>This website</h2>

@@ -1,6 +1,11 @@
 //! Turns a phone's H.264 into pixels for the window. Everything that comes in here was made by another
 //! device, so nothing it claims is used before it has been checked.
 
+pub mod codec;
+#[cfg(windows)]
+mod system;
+
+use codec::Codec;
 use openh264::{decoder, formats::YUVSource};
 
 /// Longer sides than any phone sends.
@@ -15,15 +20,22 @@ pub struct Colors {
 }
 
 /// The last decoded picture: full brightness, colour at half the size.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct Picture {
     pub w: usize,
     pub h: usize,
     planes: [Vec<u8>; 3],
 }
 
+enum Inner {
+    Cisco(decoder::Decoder),
+    #[cfg(windows)]
+    System(system::Decoder),
+}
+
+/// Stays on the thread that made it.
 pub struct Decoder {
-    inner: decoder::Decoder,
+    inner: Inner,
     pub colors: Colors,
 }
 
@@ -31,8 +43,12 @@ pub struct Decoder {
 pub struct Broken;
 
 impl Decoder {
-    pub fn new() -> Result<Self, String> {
-        let inner = decoder::Decoder::new().map_err(|e| e.to_string())?;
+    pub fn new(codec: Codec) -> Result<Self, String> {
+        let inner = match codec {
+            Codec::Cisco(api) => Inner::Cisco(decoder::Decoder::with_api_config(api, decoder::DecoderConfig::new()).map_err(|e| e.to_string())?),
+            #[cfg(windows)]
+            Codec::System => Inner::System(system::Decoder::new()?),
+        };
         Ok(Self { inner, colors: Colors { hd: false, full: false } })
     }
 
@@ -41,7 +57,12 @@ impl Decoder {
         if key {
             self.colors = colors(data).unwrap_or(Colors { hd: false, full: false });
         }
-        let Some(p) = self.inner.decode(data).map_err(|_| Broken)? else { return Ok(false) };
+        let inner = match &mut self.inner {
+            Inner::Cisco(d) => d,
+            #[cfg(windows)]
+            Inner::System(d) => return d.decode(data, to),
+        };
+        let Some(p) = inner.decode(data).map_err(|_| Broken)? else { return Ok(false) };
         let (w, h) = p.dimensions();
         let (sy, su, sv) = p.strides();
         if !(2..=MAX_SIDE).contains(&w) || !(2..=MAX_SIDE).contains(&h) {
@@ -60,6 +81,51 @@ impl Decoder {
         (to.w, to.h) = (w, h);
         Ok(true)
     }
+}
+
+/// How a picture lies in the memory that Windows' decoder fills: all brightness first, then the colours in pairs.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Default)]
+struct Frame {
+    stride: usize,
+    /// Lines of brightness, with those that aren't shown.
+    high: usize,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+}
+
+#[cfg(any(windows, test))]
+impl Frame {
+    /// How much memory it takes, or nothing if it makes no sense.
+    fn bytes(&self) -> Option<usize> {
+        let side = 2..=MAX_SIDE;
+        let fits = side.contains(&self.w) && side.contains(&self.h) && self.x <= MAX_SIDE && self.y <= MAX_SIDE && self.x + self.w <= self.stride && self.y + self.h <= self.high;
+        // The decoder works in blocks, so its sides can be a little longer.
+        (fits && self.stride <= MAX_SIDE + 256 && self.high <= MAX_SIDE + 256).then(|| self.stride * (self.high + self.high.div_ceil(2)))
+    }
+}
+
+/// Copy the part to show out of `src`. Nothing if it isn't all there.
+#[cfg(any(windows, test))]
+fn nv12(src: &[u8], f: Frame, to: &mut Picture) -> Option<()> {
+    let src = src.get(..f.bytes()?)?;
+    let (light, color) = src.split_at(f.stride * f.high);
+    let [y, u, v] = &mut to.planes;
+    for p in [&mut *y, &mut *u, &mut *v] {
+        p.clear();
+    }
+    for row in light.chunks_exact(f.stride).skip(f.y).take(f.h) {
+        y.extend_from_slice(&row[f.x..][..f.w]);
+    }
+    for row in color.chunks_exact(f.stride).skip(f.y / 2).take(f.h / 2) {
+        let pairs = row[f.x / 2 * 2..][..f.w / 2 * 2].as_chunks::<2>().0;
+        u.extend(pairs.iter().map(|p| p[0]));
+        v.extend(pairs.iter().map(|p| p[1]));
+    }
+    (to.w, to.h) = (f.w, f.h);
+    Some(())
 }
 
 /// For each output position, where to start reading and how much of each input to take. Shares add up to 256.
@@ -283,5 +349,51 @@ impl Bits<'_> {
             }
         }
         Some((1u32 << zeros) - 1 + self.take(zeros)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 6 x 4 of 10 x 8, starting at 2, 2.
+    const PART: Frame = Frame { stride: 10, high: 8, x: 2, y: 2, w: 6, h: 4 };
+
+    #[test]
+    fn only_the_shown_part_is_copied() {
+        let src: Vec<u8> = (0..120).collect();
+        let mut p = Picture::default();
+        // Twice, because the second one replaces the first.
+        for _ in 0..2 {
+            nv12(&src, PART, &mut p).unwrap();
+        }
+        assert_eq!((p.w, p.h), (6, 4));
+        assert_eq!(p.planes[0], [22, 23, 24, 25, 26, 27, 32, 33, 34, 35, 36, 37, 42, 43, 44, 45, 46, 47, 52, 53, 54, 55, 56, 57]);
+        assert_eq!(p.planes[1], [92, 94, 96, 102, 104, 106]);
+        assert_eq!(p.planes[2], [93, 95, 97, 103, 105, 107]);
+    }
+
+    #[test]
+    fn sizes_that_dont_fit_are_refused() {
+        let src = vec![0; 120];
+        assert!(nv12(&src[..119], PART, &mut Picture::default()).is_none());
+        // -1 from Windows becomes a huge number.
+        let huge = -1i32 as usize;
+        for bad in [
+            Frame { x: 5, ..PART },
+            Frame { y: 5, ..PART },
+            Frame { x: huge, ..PART },
+            Frame { y: huge, ..PART },
+            Frame { w: huge, ..PART },
+            Frame { h: huge, ..PART },
+            Frame { w: 0, ..PART },
+            Frame { h: 1, ..PART },
+            Frame { stride: 0, ..PART },
+            Frame { stride: u32::MAX as usize, ..PART },
+            Frame { high: u32::MAX as usize, ..PART },
+            Frame::default(),
+        ] {
+            assert!(nv12(&src, bad, &mut Picture::default()).is_none());
+        }
     }
 }

@@ -76,6 +76,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace --exclude pairova-android
+      - name: Compare the video decoders
+        # One at a time, so that each has its memory counted alone.
+        shell: pwsh
+        run: |
+          foreach ($t in "measure_system", "measure_cisco") {
+            cargo test -q -p pairova-video --test clip $t -- --ignored --nocapture
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Notice network changes
         run: cargo test -p pairova-core --test network -- --ignored
       - name: Build

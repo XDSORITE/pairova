@@ -12,6 +12,7 @@ mod sys;
 #[path = "windows/mod.rs"]
 mod sys;
 
+use pairova_video::codec;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::mpsc::channel, time::Duration};
 
@@ -23,6 +24,9 @@ Pairova shares files, clipboard and more between your devices.
   pairova send [--to ID] FILE...  Send files or folders
   pairova clip [--to ID]          Send the clipboard
   pairova screen ID               See and control a phone
+  pairova decoder                 Show whether Cisco's video decoder for that is there
+  pairova decoder install         Download it from Cisco now
+  pairova decoder remove          Delete it
   pairova pair ADDRESS            Pair with a device by IP address
   pairova daemon                  Run the background service
   pairova setup                   Add file manager menus
@@ -49,6 +53,11 @@ pub fn config_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".config"))
         .join("pairova")
+}
+
+/// Where Cisco's video decoder goes. Nothing else may be in there.
+pub fn decoder_dir() -> PathBuf {
+    config_dir().join("decoder")
 }
 
 #[cfg(not(windows))]
@@ -135,6 +144,27 @@ fn cli(cmd: &str, mut args: Vec<String>) -> Result<(), String> {
         "clip" => {
             let c = connect_and_state()?.0;
             c.send(json!({"do": "clip", "id": to}));
+            Ok(())
+        }
+        "decoder" => {
+            let dir = decoder_dir();
+            let ready = || match codec::load(&dir) {
+                Ok(_) => Ok(true),
+                Err(codec::Fault::Missing) => Ok(false),
+                Err(codec::Fault::Other(e)) => Err(format!("the video decoder doesn't work. {e}")),
+            };
+            match args.first().map(String::as_str) {
+                None => {}
+                Some("install") if ready()? => {}
+                Some("install") => codec::install(&dir, |_| ())?,
+                Some("remove") => codec::remove(&dir)?,
+                Some(a) => return Err(format!("unknown command decoder {a}")),
+            }
+            // It loads the file, so this also tells whether it works here.
+            if !codec::needed() {
+                println!("Windows has its own video decoder. Pairova only needs the one from Cisco if that doesn't work.");
+            }
+            println!("{}\n{}", if ready()? { "The video decoder is downloaded and works." } else { "The video decoder isn't downloaded." }, codec::CREDIT);
             Ok(())
         }
         "pair" => {

@@ -300,10 +300,13 @@ def front():
 def reach():
     """The PC can't reach an emulator by itself, so lead that one connection through adb."""
     adb("forward", "tcp:47111", f"tcp:{PORT}")
-    # Not the PC's own address, or the phone reaches itself when it looks for the PC there.
-    rule = ["OUTPUT", "-m", "addrtype", "!", "--dst-type", "LOCAL", "-p", "tcp", "--dport", PORT, "-j", "REDIRECT", "--to-ports", "47111"]
-    if subprocess.run(["sudo", "iptables", "-t", "nat", "-C", *rule], capture_output=True).returncode:
-        subprocess.run(["sudo", "iptables", "-t", "nat", "-A", *rule], check=True)
+    video = ["OUTPUT", "!", "-d", "127.0.0.0/8", "-p", "tcp", "--dport", PORT, "-j", "REDIRECT", "--to-ports", "47111"]
+    # That also catches the phone when it looks for the PC at the PC's own address, and it would reach
+    # itself. So it doesn't get to find the PC there, only at 10.0.2.2.
+    hide = ["OUTPUT", "!", "-d", "127.0.0.0/8", "-p", "udp", "--dport", PORT, "-m", "addrtype", "--dst-type", "LOCAL", "-j", "DROP"]
+    for table, rule in (("nat", video), ("filter", hide)):
+        if subprocess.run(["sudo", "iptables", "-t", table, "-C", *rule], capture_output=True).returncode:
+            subprocess.run(["sudo", "iptables", "-t", table, "-A", *rule], check=True)
 
 
 def touch_service(on):

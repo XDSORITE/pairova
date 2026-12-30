@@ -1019,6 +1019,25 @@ def slow_network():
         finish(v)
 
 
+def back_online():
+    """Wait until the phone found the PC again."""
+    to_list()
+    start = time.time()
+    looked = False
+    while time.time() - start < 120:
+        if any(re.fullmatch("Connected.*", n.get("text", "")) for n in nodes()):
+            print(f"   back after {time.time() - start:.0f} s", flush=True)
+            return
+        if not looked and time.time() - start > 15:
+            looked = True
+            see = "timeout 26 tcpdump -lni any '(udp or tcp[tcpflags] & (tcp-syn|tcp-fin|tcp-rst) != 0) and port " + PORT + "' 2>&1"
+            host = subprocess.Popen("sudo " + see, shell=True, stdout=subprocess.PIPE, text=True)
+            print("   still offline, on the phone:\n" + sh("ip -4 -o addr; " + see + "; echo -", check=False)[:6000])
+            print("   and here:\n" + host.communicate()[0][:6000], flush=True)
+        time.sleep(3)
+    raise SystemExit("FAIL the phone doesn't find the PC again")
+
+
 def network_gone():
     to_list()
     v = begin()
@@ -1031,15 +1050,7 @@ def network_gone():
         d.q.get()
     sh("svc wifi enable")  # only this one, see where daily does the same
     time.sleep(20)
-    to_list()
-    for i in range(9):
-        if any(re.fullmatch("Connected.*", n.get("text", "")) for n in nodes()):
-            break
-        if i == 4:
-            print("   still offline:", sh("ping -c 2 -W 2 10.0.2.2; ip -4 -o addr", check=False))
-        time.sleep(10)
-    find("Connected.*")
-    print(sh("ip -4 -o addr", check=False))
+    back_online()
     finish(begin())
     ok("and a new session works once it is back")
     sh("svc data enable", check=False)
@@ -1159,6 +1170,8 @@ def more(d, phone):
     tap("Settings")
     tap("Let paired computers control this phone", scroll=4)
     touch_service(True)
+    if part == "daily":
+        attempt(back_online)
     for f in pieces:
         attempt(f)
     touch_service(False)

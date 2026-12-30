@@ -57,8 +57,9 @@ jobs:
       - name: Install the package and try it
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y ./dist/*.deb
+          sudo apt-get install -y ./dist/*.deb xvfb xclip
           pairova version
+          timeout 90 xvfb-run -a python3 packaging/linux/clipboard.py "$(command -v pairova)"
           sudo apt-get remove -y pairova
       - uses: actions/upload-artifact@v7
         with: { name: "linux-${{ matrix.arch }}", path: dist/* }

@@ -1040,8 +1040,10 @@ def back_online():
 def network_gone():
     to_list()
     v = begin()
+    sh("svc data disable")  # first, or it moves over to that
+    time.sleep(2)
+    assert not v.over, "it was on Wi-Fi"
     wifi_off()
-    sh("svc data disable")
     start = time.time()
     ended(v, 45)
     ok(f"losing every network ends it, after {time.time() - start:.0f} s")
@@ -1383,11 +1385,16 @@ try:
             sh("svc wifi enable")
             sh("input keyevent WAKEUP")
             sh("wm dismiss-keyguard")
-            # When a phone changes networks the PC looks for it too, but that never gets into an emulator.
-            # So leave it only Wi-Fi, which makes the phone look.
             time.sleep(15)
+            to_list()
+            while not d.q.empty():
+                d.q.get()
+            # The link now runs over mobile data, which reaches the PC only in an emulator. Nothing closes it
+            # when that goes, so it has to time out before the phone comes back over Wi-Fi.
             sh("svc data disable", check=False)
-            time.sleep(15)
+            start = time.time()
+            d.wait("the link over Wi-Fi", lambda e: e["ev"] == "connected", 150)
+            print(f"   back on Wi-Fi after {time.time() - start:.0f} s", flush=True)
             more(d, phone)
     print(f"MEASURED {meminfo()[:2]} MB in all and its own")
     crash = sh("logcat -d -b crash | grep -A12 pairova", check=False)

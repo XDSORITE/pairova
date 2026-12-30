@@ -19,6 +19,8 @@ export component Viewer inherits Window {
     in property <string> message;
     in property <string> hint;
     in property <bool> again;
+    /// How long until the phone can be asked again, or nothing.
+    in property <string> later;
     /// The decoder: "ask", "busy" or "failed", or nothing once it is there.
     in property <string> step;
     in property <float> progress;
@@ -76,7 +78,8 @@ export component Viewer inherits Window {
                 alignment: center; padding: 24px; spacing: 10px;
                 Label { text: root.message; font-size: 18px; font-weight: 600; wrap: word-wrap; horizontal-alignment: center; accessible-role: text; }
                 if root.hint != "": Label { text: root.hint; color: Theme.soft; wrap: word-wrap; horizontal-alignment: center; }
-                if root.again: HorizontalLayout { alignment: center; Action { primary: true; text: "Try again"; clicked => { root.retry(); } } }
+                if root.later != "": Label { text: root.later; color: Theme.soft; wrap: word-wrap; horizontal-alignment: center; }
+                if root.again: HorizontalLayout { alignment: center; Action { primary: true; text: "Try again"; enabled: root.later == ""; clicked => { root.retry(); } } }
                 if root.step == "busy": Rectangle {
                     height: 5px; border-radius: 2.5px; background: Theme.line;
                     accessible-role: progress-indicator;

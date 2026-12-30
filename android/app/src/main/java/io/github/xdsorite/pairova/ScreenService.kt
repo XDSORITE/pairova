@@ -32,7 +32,7 @@ class ScreenService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         when (i?.action) {
-            "stop" -> Screen.end()
+            "stop" -> Screen.end(byHand = true)
             // Android 14 lets people swipe this away while the session keeps running.
             "again" -> renew()
             else -> begin()
@@ -73,12 +73,13 @@ class ScreenService : Service() {
     private val stopped = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.i("Pairova", "Android ended the screen session")
-            if (Screen.service === this@ScreenService) Screen.end()
+            // Mostly the person, from the status bar or by locking the phone.
+            if (Screen.service === this@ScreenService) Screen.end(byHand = true)
         }
     }
 
     private val off = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { if (Screen.service === this@ScreenService) Screen.end() }
+        override fun onReceive(c: Context, i: Intent) { if (Screen.service === this@ScreenService) Screen.end(byHand = true) }
     }
 
     /** Called by [Screen.end]. */

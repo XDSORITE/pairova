@@ -68,7 +68,7 @@ class LinkService : Service() {
         when (i?.action) {
             "answer" -> Core.cmd("answer", "xfer" to i.getStringExtra("xfer"), "accept" to i.getBooleanExtra("yes", false))
             "quiet" -> ring(false)
-            "screen_no" -> Screen.current(i.getIntExtra("number", 0))?.let { Screen.refuse(it) }
+            "screen_no" -> Screen.current(i.getStringExtra("key"))?.let { Screen.refuse(it) }
             // Android 14 lets people swipe this away while the service keeps running.
             "again" -> notes.notify(1, status())
             "quit" -> {

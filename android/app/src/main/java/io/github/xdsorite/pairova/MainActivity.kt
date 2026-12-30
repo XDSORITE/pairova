@@ -47,6 +47,7 @@ class MainActivity : Activity() {
             "error" -> Toast.makeText(this, e.optString("text"), Toast.LENGTH_LONG).show()
             "pair_done" -> if (e.optBoolean("ok")) {
                 screen = e.optString("id")
+                changed = true // another page, also when the name in Settings is being typed
             } else {
                 Toast.makeText(this, "Not paired with ${e.optString("name")}", Toast.LENGTH_SHORT).show()
             }
@@ -170,7 +171,7 @@ class MainActivity : Activity() {
         Screen.viewer?.let { v ->
             page.put(card {
                 put(label("${v.name} can see this phone", 17f, bold = true))
-                put(button("Stop", true) { Screen.end(); render() }, 12, wide = false)
+                put(button("Stop", true) { Screen.end(byHand = true); render() }, 12, wide = false)
             }, 14)
         }
         val offers = Core.offers.values.toList()

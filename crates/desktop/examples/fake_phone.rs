@@ -114,7 +114,7 @@ fn main() {
                         }
                         std::thread::sleep(Duration::from_secs(2));
                         if mode == "deny" {
-                            say(&id, json!({"k": "screen", "op": "denied"}));
+                            say(&id, json!({"k": "screen", "op": "denied", "why": "refused", "wait": 30}));
                             continue;
                         }
                         core.screen_open(&id);

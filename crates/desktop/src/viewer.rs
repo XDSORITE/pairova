@@ -203,6 +203,8 @@ struct View {
     scrolled: Option<(f32, f32, f32, f32)>,
     pace: Timer,
     patience: Timer,
+    /// Counts down until the phone can be asked again.
+    rest: Timer,
 }
 
 thread_local!(static V: RefCell<Option<View>> = const { RefCell::new(None) });
@@ -271,6 +273,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         scrolled: None,
         pace: Timer::default(),
         patience: Timer::default(),
+        rest: Timer::default(),
     };
     V.set(Some(view));
     wire(&app);
@@ -304,6 +307,7 @@ fn start(app: &Viewer) {
     };
     app.set_live(false);
     app.set_again(false);
+    app.set_later("".into());
     app.set_hint("".into());
     app.set_message("Asking the phone".into());
     let w = app.as_weak();
@@ -348,7 +352,49 @@ fn say(app: &Viewer, message: &str, hint: &str, again: bool) {
     app.set_message(message.into());
     app.set_hint(hint.into());
     app.set_again(again);
+    app.set_later("".into());
+    with(|v| v.rest.stop());
     app.set_picture(Image::default());
+}
+
+/// The phone doesn't take another request for this many seconds. Older versions don't say.
+fn hold(app: &Viewer, seconds: u64) {
+    if seconds == 0 || !app.get_again() {
+        return;
+    }
+    let over = Instant::now() + Duration::from_secs(seconds.min(3600));
+    let w = app.as_weak();
+    let count = move || {
+        let Some(a) = w.upgrade() else { return };
+        let left = over.saturating_duration_since(Instant::now());
+        a.set_later(later(left.as_secs_f32().ceil() as u64).into());
+        if left.is_zero() {
+            with(|v| v.rest.stop());
+        }
+    };
+    count();
+    with(|v| v.rest.start(TimerMode::Repeated, Duration::from_millis(250), count));
+}
+
+fn later(seconds: u64) -> String {
+    match seconds {
+        0 => String::new(),
+        1 => "Try again in 1 second".into(),
+        2..120 => format!("Try again in {seconds} seconds"),
+        _ => format!("Try again in {} minutes", seconds.div_ceil(60)),
+    }
+}
+
+/// Why the phone said no. Older versions only say that it did.
+fn refusal(why: &str) -> (&'static str, &'static str) {
+    match why {
+        "" | "refused" => ("Denied", "This was refused on the phone."),
+        "timeout" => ("No answer", "Nobody answered on the phone in time."),
+        "wait" => ("Not yet", "The phone can't be asked again right away."),
+        "busy" => ("The phone is busy", "Another computer is using it or asking to."),
+        "renamed" => ("Ask again", "This computer's name changed while the phone was asking."),
+        _ => ("No answer", "The phone closed the question."),
+    }
 }
 
 fn not_connected(app: &Viewer) {
@@ -414,8 +460,15 @@ fn on_event(app: &Viewer, v: &Value) {
                 "started" if waiting => watch(app, b["touch"] == true),
                 "started" => app.set_touch(b["touch"] == true),
                 "off" => end(app, "Turned off on the phone", "Turn on screen sharing in Pairova's settings on the phone.", true),
-                "denied" => end(app, "Denied", "This was refused on the phone.", true),
-                "ended" => end(app, "Ended", "", true),
+                "denied" => {
+                    let (message, hint) = refusal(b["why"].as_str().unwrap_or(""));
+                    end(app, message, hint, true);
+                    hold(app, b["wait"].as_u64().unwrap_or(0));
+                }
+                "ended" => {
+                    end(app, "Ended", "", true);
+                    hold(app, b["wait"].as_u64().unwrap_or(0));
+                }
                 _ => {}
             }
         }
@@ -641,6 +694,18 @@ mod tests {
             assert_eq!(key(&slint::SharedString::from(k)), None);
         }
         assert_eq!(key(""), None);
+    }
+
+    #[test]
+    fn says_when_to_try_again() {
+        assert_eq!(later(0), "");
+        assert_eq!(later(1), "Try again in 1 second");
+        assert_eq!(later(30), "Try again in 30 seconds");
+        assert_eq!(later(120), "Try again in 2 minutes");
+        assert_eq!(later(541), "Try again in 10 minutes");
+        // A phone with an older version gives no reason.
+        assert_eq!(refusal("").0, "Denied");
+        assert_ne!(refusal("wait").0, "Denied");
     }
 
     /// A late start and a gap both have to wait for a key frame, and ask for one.

@@ -81,13 +81,10 @@ impl Store {
         };
         for p in data.paired.values_mut() {
             p.name = clean_name(&p.name);
-            if p.first_name.is_empty() {
-                p.first_name = p.name.clone(); // paired with an older version
-            }
+            // Older versions didn't keep it, or cleaned it less.
+            p.first_name = if p.first_name.is_empty() { p.name.clone() } else { clean_name(&p.first_name) };
         }
-        if data.name.is_empty() {
-            data.name = clean_name(default_name);
-        }
+        data.name = clean_name(if data.name.is_empty() { default_name } else { &data.name });
         if data.settings.download_dir.is_empty() {
             data.settings.download_dir = default_downloads.into();
         }
@@ -145,19 +142,23 @@ impl Store {
 
 /// Names come from other devices, so strip what can't be seen or changes how the rest is shown, and cap the length.
 pub fn clean_name(n: &str) -> String {
-    let s: String = n.trim().chars().filter(|c| !c.is_control() && !invisible(*c)).take(48).collect();
-    if s.is_empty() {
-        "Unnamed device".into()
-    } else {
-        s
+    // First what can't be seen, because spaces can hide behind it. Then every gap becomes one plain space.
+    let seen: String = n.chars().filter(|c| c.is_whitespace() || !c.is_control() && !invisible(*c)).collect();
+    let s: String = seen.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(48).collect();
+    match s.trim_end() {
+        "" => "Unnamed device".into(),
+        s => s.into(),
     }
 }
 
 /// Characters that turn the text around or have no shape of their own. Two names could look the same with them.
+/// Unicode's list of ignorable characters, and the ones that are drawn blank. Without the joiners and
+/// selectors in it a few emoji look plainer or fall apart into two, but none disappears.
 fn invisible(c: char) -> bool {
     matches!(c as u32,
         0xAD | 0x34F | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F
-        | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0x2800 | 0x3164 | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0xE0000..=0xE0FFF)
+        | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0x2800 | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB
+        | 0x1107F | 0x13441 | 0x13442 | 0x16FE4 | 0x1BCA0..=0x1BCA3 | 0x1D159 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
 }
 
 #[cfg(test)]
@@ -171,6 +172,15 @@ mod tests {
         assert_eq!(clean_name("\u{200f}\u{3164}"), "Unnamed device");
         assert_eq!(clean_name("مكتب 電脑 é 🖥"), "مكتب 電脑 é 🖥");
         assert_eq!(clean_name(&"x".repeat(99)).len(), 48);
+        // Spaces behind something invisible, and wide or doubled ones.
+        assert_eq!(clean_name("\u{200b} Laptop \u{fe0f}\u{2060}"), "Laptop");
+        assert_eq!(clean_name("Ada's\u{a0}\u{200b} \u{3000}PC\u{2028}2"), "Ada's PC 2");
+        assert_eq!(clean_name(&format!("{} y", "x".repeat(47))), "x".repeat(47));
+        for c in ['\u{fe00}', '\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}', '\u{2800}', '\u{1d159}', '\u{1d173}', '\u{e0101}'] {
+            assert_eq!(clean_name(&format!("Lap{c}top{c}")), "Laptop", "{c:?}");
+            assert_eq!(clean_name(&format!(" {c} {c}")), "Unnamed device", "{c:?}");
+        }
+        assert_eq!(clean_name("❤\u{fe0f} 👩\u{200d}💻 👍🏽 🇫🇷"), "❤ 👩💻 👍🏽 🇫🇷");
     }
 
     #[test]
